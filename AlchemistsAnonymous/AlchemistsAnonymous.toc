@@ -1,0 +1,18 @@
+## Interface: 30300
+## Title: |cffffd100AlchemistsAnonymous|r
+## Notes: Transmute shortcuts and Scarlet Ruby stack mailer for alts.
+## Author: nak0r
+## Version: 0.1.0
+## SavedVariables: AlchemistsAnonymousDB
+
+Init.lua
+Core.lua
+Roster.lua
+Mailer.lua
+Transmute.lua
+History.lua
+UI\Widgets.lua
+UI\MainFrame.lua
+UI\Popups.lua
+UI\LogTab.lua
+UI\SettingsTab.lua
