@@ -5,6 +5,8 @@ local detailRows = {}
 local detailOffset = 0
 local VISIBLE_ROWS = 8
 local MAX_ITEM_SLOTS = 6
+local LIST_PAD = 6
+local ROW_GAP = 4
 local RefreshQueuePopout
 
 local function GetEntryItems(entry)
@@ -36,6 +38,10 @@ local function GetEntryItems(entry)
     }
 end
 
+local function GetEntryRowHeight(entry)
+    return 24 + (math.min(#GetEntryItems(entry), MAX_ITEM_SLOTS) * 16)
+end
+
 local function RemoveSingleQueuedItem(recipientName, itemID)
     if not NS.RemoveQueuedItemForRecipient then return false end
     local removed = NS.RemoveQueuedItemForRecipient(recipientName, itemID)
@@ -55,27 +61,52 @@ RefreshQueuePopout = function()
 
     local entries = report.entries or {}
     local total = #entries
-    local maxOffset = math.max(0, total - VISIBLE_ROWS)
+    local availHeight = popoutFrame.listPanel:GetHeight() - (LIST_PAD * 2)
+
+    -- Furthest offset at which the remaining entries still fill the panel
+    local maxOffset, used, fitCount = 0, 0, 0
+    for idx = total, 1, -1 do
+        local h = GetEntryRowHeight(entries[idx]) + (fitCount > 0 and ROW_GAP or 0)
+        if fitCount >= VISIBLE_ROWS or used + h > availHeight then
+            maxOffset = idx
+            break
+        end
+        used = used + h
+        fitCount = fitCount + 1
+    end
     if detailOffset > maxOffset then detailOffset = maxOffset end
     if detailOffset < 0 then detailOffset = 0 end
 
     if subtitleFS then
         if report.isRunning then
-            subtitleFS:SetText(string.format("|cffd9ba66ACTIVE MAIL QUEUE (%d RECIPIENTS)|r", total))
+            subtitleFS:SetText(string.format("|cffd9ba66ACTIVE MAIL QUEUE (%d)|r", total))
         else
-            subtitleFS:SetText(string.format("|cff8e939ePENDING MAIL QUEUE (%d RECIPIENTS)|r", total))
+            subtitleFS:SetText(string.format("|cff8e939ePENDING MAIL QUEUE (%d)|r", total))
         end
     end
 
     local prevRow = nil
+    local usedHeight = 0
+    local visibleCount = 0
+    local panelFull = false
     for i = 1, VISIBLE_ROWS do
         local row = detailRows[i]
         local entry = entries[i + detailOffset]
+        if entry and not panelFull then
+            local needed = GetEntryRowHeight(entry) + (i > 1 and ROW_GAP or 0)
+            if usedHeight + needed > availHeight then
+                panelFull = true
+            else
+                usedHeight = usedHeight + needed
+                visibleCount = visibleCount + 1
+            end
+        end
+        if panelFull then entry = nil end
         row:ClearAllPoints()
         if i == 1 then
-            row:SetPoint("TOPLEFT", popoutFrame.listPanel, "TOPLEFT", 6, -6)
+            row:SetPoint("TOPLEFT", popoutFrame.listPanel, "TOPLEFT", LIST_PAD, -LIST_PAD)
         else
-            row:SetPoint("TOPLEFT", prevRow, "BOTTOMLEFT", 0, -4)
+            row:SetPoint("TOPLEFT", prevRow, "BOTTOMLEFT", 0, -ROW_GAP)
         end
         prevRow = row
 
@@ -127,8 +158,7 @@ RefreshQueuePopout = function()
                 end
             end
 
-            local rowHeight = math.max(24, 24 + (shownCount * 16))
-            row:SetHeight(rowHeight)
+            row:SetHeight(GetEntryRowHeight(entry))
 
             row:SetScript("OnMouseUp", function(self, btn)
                 if btn == "RightButton" and not report.isRunning and NS.RemoveStagedQueueRecipient then
@@ -181,8 +211,8 @@ RefreshQueuePopout = function()
     end
 
     if scrollHintFS then
-        if total > VISIBLE_ROWS then
-            scrollHintFS:SetText(string.format("|cff8e939e%d-%d/%d (Scroll)|r", detailOffset + 1, math.min(total, detailOffset + VISIBLE_ROWS), total))
+        if visibleCount < total then
+            scrollHintFS:SetText(string.format("|cff8e939e%d-%d/%d (Scroll)|r", detailOffset + 1, detailOffset + visibleCount, total))
         else
             scrollHintFS:SetText("")
         end
@@ -255,13 +285,17 @@ local function BuildQueuePopout(anchorParent)
     div:SetPoint("TOPLEFT", 12, -34)
     p.div = div
 
-    subtitleFS = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    subtitleFS:SetPoint("TOPLEFT", 14, -42)
-    subtitleFS:SetText("|cff8e939ePENDING MAIL QUEUE (0 RECIPIENTS)|r")
-
     scrollHintFS = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     scrollHintFS:SetPoint("TOPRIGHT", -14, -42)
+    scrollHintFS:SetJustifyH("RIGHT")
     scrollHintFS:SetText("")
+
+    subtitleFS = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    subtitleFS:SetPoint("TOPLEFT", 14, -42)
+    subtitleFS:SetPoint("RIGHT", scrollHintFS, "LEFT", -8, 0)
+    subtitleFS:SetJustifyH("LEFT")
+    subtitleFS:SetWordWrap(false)
+    subtitleFS:SetText("|cff8e939ePENDING MAIL QUEUE (0)|r")
 
     local listPanel = CreateFrame("Frame", nil, p)
     listPanel:SetSize(312, 368)

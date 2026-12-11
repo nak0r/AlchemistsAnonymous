@@ -20,6 +20,10 @@ All notable changes to **AlchemistsAnonymous** will be documented in this file.
   * Grouped multiple different items queued for the same recipient into a single mail message rather than sending separate mails per item, attaching all bundled items and formatting a combined subject line.
   * Updated batch stock calculations, send history recording, and the **Mail Queue Details** popout row/tooltip display to reflect bundled multi-item messages per recipient.
 
+### Fixed
+* **Mail Queue Popout Overflow (`UI/QueuePopout.lua`):** Rows now fit to the list panel height instead of always drawing 8, so multi-item recipients no longer spill past the window; the subtitle is shortened and no longer overlaps the scroll hint.
+* **Stable Queue Order on Item Removal (`Mailer.lua`):** Removing one item from a recipient keeps their remaining items at the recipient's original position, so the list no longer reorders.
+
 ## [0.4.24] - 2026-12-11
 
 ### Changed
