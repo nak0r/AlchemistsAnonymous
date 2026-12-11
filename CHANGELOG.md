@@ -5,6 +5,9 @@ All notable changes to **AlchemistsAnonymous** will be documented in this file.
 ## [0.4.25] - 2026-12-11
 
 ### Changed
+* **Step 2 Roster Layout & Scroll Indicator (`UI/MainFrame.lua`):**
+  * Reduced `ROSTER_VISIBLE_ROWS` from `8` to `7` and set row height to `20px` (`-58` start, `22px` row step) so the bottom roster row clears the `+ Add` input box, `+ Add` button, and `Reset Alts` button.
+  * Repositioned `rosterBoxScrollLabel` from the top-right header into the open space above the bottom controls (`BOTTOM`, `0, 35`) with centered alignment.
 * **Additive Queue Appending (`Mailer.lua`):** Updated `NS.AddSelectedAltsToQueue()` and `EnsureStagedQueueInitialized()` so clicking `+ Queue` appends new selections onto the existing staged queue instead of overwriting prior queued entries for the same recipient.
 * **Bundled Same-Recipient Mail Dispatch (`Mailer.lua`, `UI/QueuePopout.lua`):**
   * Grouped multiple different items queued for the same recipient into a single mail message rather than sending separate mails per item, attaching all bundled items and formatting a combined subject line.
