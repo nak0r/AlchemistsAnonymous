@@ -6,8 +6,15 @@ All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
 ### Changed
 * **Step 2 Roster Layout & Scroll Indicator (`UI/MainFrame.lua`):**
-  * Reduced `ROSTER_VISIBLE_ROWS` from `8` to `7` and set row height to `20px` (`-58` start, `22px` row step) so the bottom roster row clears the `+ Add` input box, `+ Add` button, and `Reset Alts` button.
+  * Increased `ROSTER_VISIBLE_ROWS` from `6` to `7` and tightened rows from `22px` to `20px` (start `-83` → `-58`, row step `24px` → `22px`) so the extra row fits while the bottom roster row still clears the `+ Add` input box, `+ Add` button, and `Reset Alts` button.
   * Repositioned `rosterBoxScrollLabel` from the top-right header into the open space above the bottom controls (`BOTTOM`, `0, 35`) with centered alignment.
+* **Enabled-First Roster Ordering (`Roster.lua`, `UI/MainFrame.lua`):** Added `NS.GetOrderedRosterView()` so Step 2 lists enabled alts first and paused alts after them, while keeping each entry's original roster index for edits, reordering, and removal.
+* **Persistent Staged Mail Queue (`Core.lua`, `Mailer.lua`):** Saved the staged Step 3 queue per realm and faction in `AlchemistsAnonymousDB` (`mailQueue`) and restored it on `ADDON_LOADED` and `PLAYER_LOGIN` via `NS.SyncStagedQueueFromSaved()`, so queued recipients survive `/reload` and relogging.
+* **Settings Roster Import / Export (`UI/SettingsTab.lua`):** Added a **Roster Import / Export** section to the Settings tab with an **Import Acct** button for same-account alt import.
+* **History Log Scrolling & Tooltips (`History.lua`, `UI/LogTab.lua`):** Added mouse-wheel scrolling, a `Showing x-y of n (Scroll)` hint, and per-row hover tooltips, and stored bundled multi-item sends as one history entry with per-item details (`NS.GetHistoryEntryItems()`, `NS.GetHistoryEntryTotalAmount()`) used by filtering and item counts.
+* **Addon Metadata (`AlchemistsAnonymous.toc`, `Init.lua`):**
+  * Updated the TOC `Title`, `Notes`, and `Author` (`nak0r`) and reordered the load order so `History.lua` loads before `Mailer.lua` and `UI/LogTab.lua` / `UI/SettingsTab.lua` load before `UI/Popups.lua`.
+  * Synced the internal `NS.version` string, which had stayed at `0.4.0`, to `0.4.25`.
 * **Additive Queue Appending (`Mailer.lua`):** Updated `NS.AddSelectedAltsToQueue()` and `EnsureStagedQueueInitialized()` so clicking `+ Queue` appends new selections onto the existing staged queue instead of overwriting prior queued entries for the same recipient.
 * **Bundled Same-Recipient Mail Dispatch (`Mailer.lua`, `UI/QueuePopout.lua`):**
   * Grouped multiple different items queued for the same recipient into a single mail message rather than sending separate mails per item, attaching all bundled items and formatting a combined subject line.
