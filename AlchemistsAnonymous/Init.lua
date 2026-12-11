@@ -1,7 +1,7 @@
 local addonName, NS = ...
 
 NS.name = addonName
-NS.version = "0.4.0"
+NS.version = "0.4.25"
 NS.SCARLET_RUBY_ID = 36918
 NS.SCARLET_RUBY_NAME = "Scarlet Ruby"
 

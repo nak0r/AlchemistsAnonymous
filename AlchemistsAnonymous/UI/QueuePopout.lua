@@ -3,11 +3,53 @@ local addonName, NS = ...
 local popoutFrame, subtitleFS, footerFS, scrollHintFS, popoutClearBtn
 local detailRows = {}
 local detailOffset = 0
-local VISIBLE_ROWS = 14
+local VISIBLE_ROWS = 8
+local MAX_ITEM_SLOTS = 6
+local RefreshQueuePopout
 
-local function RefreshQueuePopout()
+local function GetEntryItems(entry)
+    if entry.items and #entry.items > 0 then
+        local out = {}
+        for k = 1, #entry.items do
+            local it = entry.items[k]
+            local itemID = it.itemID or entry.itemID
+            table.insert(out, {
+                itemID = itemID,
+                itemName = it.itemName or entry.itemName,
+                quality = it.quality or entry.quality or 1,
+                stackSize = tonumber(it.stackSize) or 1,
+                icon = it.icon or (itemID and GetItemIcon(itemID)) or entry.icon,
+            })
+        end
+        return out
+    end
+
+    local itemID = entry.itemID
+    return {
+        {
+            itemID = itemID,
+            itemName = entry.itemName,
+            quality = entry.quality or 1,
+            stackSize = tonumber(entry.stackSize) or 1,
+            icon = entry.icon or (itemID and GetItemIcon(itemID)),
+        }
+    }
+end
+
+local function RemoveSingleQueuedItem(recipientName, itemID)
+    if not NS.RemoveQueuedItemForRecipient then return false end
+    local removed = NS.RemoveQueuedItemForRecipient(recipientName, itemID)
+    if removed then
+        GameTooltip:Hide()
+        if RefreshQueuePopout then
+            RefreshQueuePopout()
+        end
+    end
+    return removed
+end
+
+RefreshQueuePopout = function()
     if not popoutFrame or not popoutFrame:IsShown() then return end
-    local t = NS.GetActiveTheme()
     local report = NS.GetMailQueueReportData and NS.GetMailQueueReportData()
     if not report then return end
 
@@ -25,25 +67,74 @@ local function RefreshQueuePopout()
         end
     end
 
+    local prevRow = nil
     for i = 1, VISIBLE_ROWS do
         local row = detailRows[i]
         local entry = entries[i + detailOffset]
+        row:ClearAllPoints()
+        if i == 1 then
+            row:SetPoint("TOPLEFT", popoutFrame.listPanel, "TOPLEFT", 6, -6)
+        else
+            row:SetPoint("TOPLEFT", prevRow, "BOTTOMLEFT", 0, -4)
+        end
+        prevRow = row
+
         if entry then
             row:Show()
             NS.ApplyThemedSurface(row, "row")
-            row.icon:SetTexture(entry.icon)
 
             local classHex = (entry.classFile and NS.CLASS_COLORS[entry.classFile]) or "E6E8ED"
-            local qHex = NS.QUALITY_COLORS[entry.quality or 1] or "FFFFFF"
-            row.mainFS:SetText(string.format(
-                "|cff%s%s|r |cff8e939e—|r |cff%s%s|r |cffe6e8edx%d|r",
-                classHex, entry.name, qHex, entry.itemName, entry.stackSize
-            ))
+            row.headerFS:SetText(string.format("|cff%s%s|r", classHex, entry.name))
             row.statusFS:SetText(string.format("|cff%s[%s]|r", entry.statusHex, entry.statusText))
 
+            local items = GetEntryItems(entry)
+            local shownCount = math.min(#items, MAX_ITEM_SLOTS)
+            local recipientName = entry.name
             local entryIndex = i + detailOffset
+
+            for k = 1, MAX_ITEM_SLOTS do
+                local itemSlot = row.itemSlots[k]
+                if k <= shownCount then
+                    local it = items[k]
+                    local iQHex = NS.QUALITY_COLORS[it.quality or 1] or "FFFFFF"
+                    itemSlot:Show()
+                    itemSlot:ClearAllPoints()
+                    itemSlot:SetPoint("TOPLEFT", row.headerFS, "BOTTOMLEFT", 6, -3 - ((k - 1) * 16))
+
+                    if not report.isRunning then
+                        itemSlot.removeBtn:Show()
+                        itemSlot.removeBtn:SetScript("OnClick", function()
+                            RemoveSingleQueuedItem(recipientName, it.itemID)
+                        end)
+                        itemSlot.icon:ClearAllPoints()
+                        itemSlot.icon:SetPoint("LEFT", itemSlot.removeBtn, "RIGHT", 6, 0)
+                    else
+                        itemSlot.removeBtn:Hide()
+                        itemSlot.icon:ClearAllPoints()
+                        itemSlot.icon:SetPoint("LEFT", 0, 0)
+                    end
+
+                    itemSlot.icon:SetTexture(it.icon)
+                    itemSlot.labelFS:SetText(string.format("|cff%s%s|r |cff8e939ex|r |cffe6e8ed%d|r", iQHex, it.itemName, it.stackSize))
+
+                    itemSlot:SetScript("OnMouseUp", function(self, btn)
+                        if btn == "RightButton" and not report.isRunning then
+                            RemoveSingleQueuedItem(recipientName, it.itemID)
+                        end
+                    end)
+                else
+                    itemSlot:Hide()
+                end
+            end
+
+            local rowHeight = math.max(24, 24 + (shownCount * 16))
+            row:SetHeight(rowHeight)
+
             row:SetScript("OnMouseUp", function(self, btn)
-                if btn == "RightButton" and not report.isRunning and NS.RemoveStagedQueueIndex then
+                if btn == "RightButton" and not report.isRunning and NS.RemoveStagedQueueRecipient then
+                    NS.RemoveStagedQueueRecipient(recipientName)
+                    RefreshQueuePopout()
+                elseif btn == "RightButton" and not report.isRunning and NS.RemoveStagedQueueIndex then
                     NS.RemoveStagedQueueIndex(entryIndex)
                     RefreshQueuePopout()
                 end
@@ -53,10 +144,22 @@ local function RefreshQueuePopout()
                 self:SetSurfaceFill(curT.btnNormalHi[1], curT.btnNormalHi[2], curT.btnNormalHi[3], 0.96)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:AddLine(entry.name .. " — Queued Mailing", 0.92, 0.84, 0.52)
-                GameTooltip:AddLine(string.format("Item: %s x%d", entry.itemName, entry.stackSize), 0.85, 0.88, 0.92)
-                GameTooltip:AddLine(string.format("In Bags: %d", entry.bagCount), entry.stockOk and 0.42 or 0.90, entry.stockOk and 0.85 or 0.40, entry.stockOk and 0.52 or 0.40)
+                if #items > 1 then
+                    GameTooltip:AddLine("Items (same mail):", 0.85, 0.88, 0.92)
+                    for k = 1, #items do
+                        local it = items[k]
+                        GameTooltip:AddLine(string.format("  • %s x%d", it.itemName, it.stackSize), 0.85, 0.88, 0.92)
+                    end
+                else
+                    local it = items[1]
+                    GameTooltip:AddLine(string.format("Item: %s x%d", it.itemName, it.stackSize), 0.85, 0.88, 0.92)
+                    GameTooltip:AddLine(string.format("In Bags: %d", entry.bagCount), entry.stockOk and 0.42 or 0.90, entry.stockOk and 0.85 or 0.40, entry.stockOk and 0.52 or 0.40)
+                end
                 if not report.isRunning then
-                    GameTooltip:AddLine("Right-click: Remove from queue", 0.90, 0.55, 0.45)
+                    if #items > 1 then
+                        GameTooltip:AddLine("Click [x] or Right-click item: Remove item", 0.90, 0.70, 0.45)
+                    end
+                    GameTooltip:AddLine("Right-click row: Remove recipient", 0.90, 0.55, 0.45)
                 end
                 local cdInfo = NS.GetCharacterCooldowns and NS.GetCharacterCooldowns(entry.name)
                 if cdInfo and cdInfo.hasData then
@@ -73,6 +176,7 @@ local function RefreshQueuePopout()
             end)
         else
             row:Hide()
+            row:SetHeight(24)
         end
     end
 
@@ -167,24 +271,56 @@ local function BuildQueuePopout(anchorParent)
 
     for i = 1, VISIBLE_ROWS do
         local row = CreateFrame("Frame", nil, listPanel)
-        row:SetSize(300, 23)
-        row:SetPoint("TOPLEFT", 6, -6 - ((i - 1) * 25))
+        row:SetSize(300, 24)
         row:EnableMouse(true)
         NS.ApplyThemedSurface(row, "row")
 
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(14, 14)
-        row.icon:SetPoint("LEFT", 5, 0)
-        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-        row.mainFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        row.mainFS:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
-        row.mainFS:SetWidth(180)
-        row.mainFS:SetJustifyH("LEFT")
+        row.headerFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.headerFS:SetPoint("TOPLEFT", 6, -5)
+        row.headerFS:SetJustifyH("LEFT")
+        row.headerFS:SetWordWrap(false)
 
         row.statusFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        row.statusFS:SetPoint("RIGHT", -6, 0)
+        row.statusFS:SetPoint("TOPRIGHT", -6, -5)
         row.statusFS:SetJustifyH("RIGHT")
+        row.statusFS:SetWordWrap(false)
+
+        row.itemSlots = {}
+        for k = 1, MAX_ITEM_SLOTS do
+            local slotFrame = CreateFrame("Frame", nil, row)
+            slotFrame:SetSize(250, 14)
+            slotFrame:SetPoint("TOPLEFT", row.headerFS, "BOTTOMLEFT", 6, -3 - ((k - 1) * 16))
+            slotFrame:EnableMouse(true)
+
+            local rmBtn = CreateFrame("Button", nil, slotFrame)
+            rmBtn:SetSize(12, 12)
+            rmBtn:SetPoint("LEFT", 0, 0)
+            rmBtn:RegisterForClicks("LeftButtonUp")
+            local rmFS = rmBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            rmFS:SetPoint("CENTER", 0, 0)
+            rmFS:SetText("|cffe56666x|r")
+            rmBtn.fs = rmFS
+            rmBtn:SetScript("OnEnter", function(btnSelf)
+                btnSelf.fs:SetText("|cffff8888x|r")
+            end)
+            rmBtn:SetScript("OnLeave", function(btnSelf)
+                btnSelf.fs:SetText("|cffe56666x|r")
+            end)
+            slotFrame.removeBtn = rmBtn
+
+            slotFrame.icon = slotFrame:CreateTexture(nil, "ARTWORK")
+            slotFrame.icon:SetSize(12, 12)
+            slotFrame.icon:SetPoint("LEFT", rmBtn, "RIGHT", 6, 0)
+            slotFrame.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+            slotFrame.labelFS = slotFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            slotFrame.labelFS:SetPoint("LEFT", slotFrame.icon, "RIGHT", 4, 0)
+            slotFrame.labelFS:SetJustifyH("LEFT")
+            slotFrame.labelFS:SetWordWrap(false)
+
+            slotFrame:Hide()
+            row.itemSlots[k] = slotFrame
+        end
 
         detailRows[i] = row
     end

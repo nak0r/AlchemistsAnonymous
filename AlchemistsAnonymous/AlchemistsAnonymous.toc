@@ -1,20 +1,20 @@
 ## Interface: 30300
-## Title: |cffd9ba66AlchemistsAnonymous|r
-## Notes: WotLK 3.3.5a Batch Alchemist Transmute & Alt Mailer
-## Author: AlchemistsAnonymous
-## Version: 0.4.24
+## Title: AlchemistsAnonymous
+## Notes: Account-wide profession cooldown tracking, Quick Transmute panel, and batch alt mail dispatcher.
+## Author: nak0r
+## Version: 0.4.25
 ## SavedVariables: AlchemistsAnonymousDB
 
 Init.lua
 Core.lua
-Roster.lua
-Mailer.lua
-Transmute.lua
 History.lua
+Roster.lua
+Transmute.lua
+Mailer.lua
 UI\Widgets.lua
-UI\QueuePopout.lua
-UI\QuickTransmute.lua
-UI\MainFrame.lua
-UI\Popups.lua
 UI\LogTab.lua
 UI\SettingsTab.lua
+UI\QueuePopout.lua
+UI\Popups.lua
+UI\QuickTransmute.lua
+UI\MainFrame.lua

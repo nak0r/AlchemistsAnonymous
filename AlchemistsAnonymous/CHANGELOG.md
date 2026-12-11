@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to **AlchemistsAnonymous** will be documented in this file.
+
+## [0.4.25] - 2026-12-11
+
+### Changed
+* **Additive Queue Appending (`Mailer.lua`):** Updated `NS.AddSelectedAltsToQueue()` and `EnsureStagedQueueInitialized()` so clicking `+ Queue` appends new selections onto the existing staged queue instead of overwriting prior queued entries for the same recipient.
+* **Bundled Same-Recipient Mail Dispatch (`Mailer.lua`, `UI/QueuePopout.lua`):**
+  * Grouped multiple different items queued for the same recipient into a single mail message rather than sending separate mails per item, attaching all bundled items and formatting a combined subject line.
+  * Updated batch stock calculations, send history recording, and the **Mail Queue Details** popout row/tooltip display to reflect bundled multi-item messages per recipient.
+
+## [0.4.24] - 2026-12-11
+
+### Changed
+* **Step 2 Alt Roster Pill Layout (`UI/MainFrame.lua`):**
+  * Widened the per-alt item/stack button (`itemBtn`) inside each `336px` Step 2 roster row by anchoring it dynamically between the character name (`nameFS`, `68px`) and the reorder/delete action buttons (`^ v x`) while collapsing/hiding the unused `cdFS` column, preventing long item and stack labels such as `Frozen Orb x20` from truncating with `...` without widening Step 2 or the `880px` main window.
+  * Enabled `SetWordWrap(false)` on roster row `FontString` elements (`nameFS`, `itemBtn.text`, and `cdFS`) for crisp single-line rendering.
+
+## [0.4.0] - 2026-12
+
+### Added
+* **Quick Transmute Floating Widget (`UI/QuickTransmute.lua`):**
+  * Added a draggable `3x3` Quick Transmute panel (`AlchemistsAnonymousQuickTransmuteFrame`) with optional one-time display on login (`showQuickTransmuteOnLogin`) and `/aa quick` or `/aa qt` toggle support.
+  * Added account-wide cooldown summary and hover tooltips for tracked Alchemists (transmutes) and Jewelcrafters (`Icy Prism`).
+* **Jewelcrafting & Account Cooldown Tracking (`Transmute.lua`, `Roster.lua`):**
+  * Added support for `Icy Prism` (`spellID: 62242`, item `44943`) alongside the 6 Wrath Epic Gem transmutes and 2 Eternal conversions.
+  * Tracked Alchemy and Jewelcrafting profession status, cooldown timestamps (`transmuteCDUntil`, `icyPrismCDUntil`), class colors, and `lastSeen` data per character in `AlchemistsAnonymousDB.realms[realm][faction].knownChars`.
+* **Staged Mail Queue & Popout Details (`Mailer.lua`, `UI/QueuePopout.lua`, `UI/MainFrame.lua`):**
+  * Added a three-column **Batch & Transmute** workflow (**Step 1: Dispatch Item**, **Step 2: Alt Roster**, **Step 3: Mail Queue Report**) with staged queue management (`+ Queue`, `Clear`, `Details >`) and a draggable **Mail Queue Details** popout (`AlchemistsAnonymousQueuePopout`) supporting scroll and right-click removal.
+  * Added per-alt item and stack overrides (left-click item picker, mouse-wheel stack adjustment `1–20`, right-click reset, and `Reset Alts`), batch item requirement calculation, and multi-item bag stock checks.
+  * Added `"Internal mail database error"` queue deferral (moving the affected recipient to the back of the queue) and duplicate `MAIL_SEND_SUCCESS` guards (`sentThisAlt`).
+* **Themes, ElvUI Skin Guarding & History Log (`Init.lua`, `Core.lua`, `UI/Widgets.lua`, `UI/LogTab.lua`, `UI/SettingsTab.lua`):**
+  * Added **Dark Slate (Editorial)** and **Dark Glass (Translucent)** UI themes with runtime theme switching and `_NoElvUISkin` / `skipElvUISkin` guards on custom frames.
+  * Added `/aa clear` and `/aa qt` slash commands, `Allow selecting any item from bags (testing mode)` toggle, and persistent send history logging.
+
+## [0.1.0] - 2026-12-10
+
+### Added
+* **Addon Core & SavedVariables (`Init.lua`, `Core.lua`):**
+  * Initial WoW 3.3.5a (`Interface: 30300`) modular addon scaffold with realm- and faction-scoped `AlchemistsAnonymousDB` persistence.
+  * Slash command handler (`/aa` and `/alchemistsanonymous`) supporting `show`, `hide`, `log`, `export`, `import`, `reset`, and `help`.
+  * Automatic window open/close lifecycle hooks for `MAIL_SHOW`, `MAIL_CLOSED`, and `TRADE_SKILL_SHOW`.
+* **Alt Roster & Cross-Account Import (`Roster.lua`):**
+  * Automatic `PLAYER_LOGIN` character profiling tracking known Alchemy profession status per realm and faction.
+  * Same-account import (`Import Acct`) with optional **Alchemists only** filter and automatic exclusion of the active sender character.
+  * Cross-account export/import string codec (`AA1:<Realm>:<Faction>:<Names>`) with realm/faction validation and case-insensitive deduplication.
+  * Manual roster management supporting quick-add names, active/paused toggles, priority reordering, and entry removal.
+* **Scarlet Ruby Mail Dispatcher (`Mailer.lua`):**
+  * Pre-flight bag count validation (`Active Alts × Stack Size (1–20)`) and general bag free-slot verification before starting any batch.
+  * Just-in-time stack splitting and partial-stack top-up with `ITEM_UNLOCKED` bag-lock safety.
+  * Configurable send pacing delay (`1.2s` default) and `"Internal mail database error"` recovery with progressive backoff (`3s → 5s → 8s`, up to `3` retries) plus **`[Retry Alt]`** and **`[Skip Alt]`** controls.
+* **Quick Transmutes (`Transmute.lua`):**
+  * One-click Alchemy buttons for the 6 Wrath Epic Gem transmutes (`Cardinal Ruby`, `King's Amber`, `Ametrine`, `Dreadstone`, `Majestic Zircon`, `Eye of Zul`) and 2 Eternal conversions (`Eternal Water to Fire`, `Eternal Life to Fire`).
+  * Live bag reagent craftability counts and shared daily transmute cooldown indicator.
+* **Send History Ledger & Dark 3.3.5a UI (`History.lua`, `UI/*.lua`):**
+  * Confirmed delivery logging on `MAIL_SEND_SUCCESS` with daily, 7-day, and all-time totals, recipient search filtering, and configurable retention pruning.
+  * Custom WoW 3.3.5a solid-black, gold-trimmed, and crimson-button UI across **Batch & Transmute**, **History Log**, and **Settings** tabs.

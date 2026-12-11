@@ -217,6 +217,37 @@ function NS.HasAnyAltOverrides()
     return false
 end
 
+function NS.GetOrderedRosterView()
+    local node = NS.GetRealmData()
+    local roster = (node and node.roster) or {}
+    local enabledEntries = {}
+    local disabledEntries = {}
+
+    for i = 1, #roster do
+        local entry = roster[i]
+        if entry then
+            local wrapped = {
+                rosterIndex = i,
+                entry = entry,
+            }
+            if entry.enabled then
+                table.insert(enabledEntries, wrapped)
+            else
+                table.insert(disabledEntries, wrapped)
+            end
+        end
+    end
+
+    local ordered = {}
+    for i = 1, #enabledEntries do
+        table.insert(ordered, enabledEntries[i])
+    end
+    for i = 1, #disabledEntries do
+        table.insert(ordered, disabledEntries[i])
+    end
+    return ordered
+end
+
 function NS.GetActiveAlts()
     local node = NS.GetRealmData()
     local settings = NS.GetSettings()

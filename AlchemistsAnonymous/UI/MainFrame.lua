@@ -20,7 +20,7 @@ local itemPickerMenu, itemPickerRows, itemPickerTargetAltIndex, itemPickerOffset
 local currentTabKey = "batch"
 
 local DISPATCH_VISIBLE_ROWS = 6
-local ROSTER_VISIBLE_ROWS = 6
+local ROSTER_VISIBLE_ROWS = 7
 
 local function UpdateTabStyles()
     local t = NS.GetActiveTheme()
@@ -273,16 +273,18 @@ local function RefreshRosterStep()
     local defaultItemID = settings.dispatchItemID or NS.SCARLET_RUBY_ID
     local defaultStack = tonumber(settings.stackSize) or 5
 
-    local totalRoster = #node.roster
+    local orderedView = NS.GetOrderedRosterView and NS.GetOrderedRosterView() or {}
+    local totalRoster = #orderedView
     local maxOffset = math.max(0, totalRoster - ROSTER_VISIBLE_ROWS)
     if rosterOffset > maxOffset then rosterOffset = maxOffset end
     if rosterOffset < 0 then rosterOffset = 0 end
 
     for i = 1, ROSTER_VISIBLE_ROWS do
         local row = rosterRows[i]
-        local rosterIdx = i + rosterOffset
-        local entry = node.roster[rosterIdx]
-        if entry then
+        local viewItem = orderedView[i + rosterOffset]
+        local rosterIdx = viewItem and viewItem.rosterIndex
+        local entry = viewItem and viewItem.entry
+        if entry and rosterIdx then
             row:Show()
             row.check:SetChecked(entry.enabled and true or false)
             local charInfo = node.knownChars and node.knownChars[entry.name]
@@ -1092,24 +1094,9 @@ local function BuildMainFrame()
     end)
 
     rosterBoxScrollLabel = step2Box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    rosterBoxScrollLabel:SetPoint("TOPRIGHT", -10, -12)
+    rosterBoxScrollLabel:SetPoint("BOTTOM", 0, 35)
+    rosterBoxScrollLabel:SetJustifyH("CENTER")
     rosterBoxScrollLabel:SetText("")
-
-    local btnImpAcct = NS.CreateWoWButton(step2Box, 106, 20, "Import Acct", true)
-    btnImpAcct:SetPoint("TOPLEFT", 10, -37)
-    btnImpAcct:SetScript("OnClick", function()
-        local added, skipped = NS.ImportCurrentAccount(false)
-        NS.Print(string.format("Imported %d same-account alt(s) (%d skipped).", added, skipped))
-        RefreshAllBatchViews()
-    end)
-
-    local btnImpStr = NS.CreateWoWButton(step2Box, 112, 20, "Import String", true)
-    btnImpStr:SetPoint("LEFT", btnImpAcct, "RIGHT", 6, 0)
-    btnImpStr:SetScript("OnClick", function() NS.FireCallback("OPEN_POPUP", "import") end)
-
-    local btnExpStr = NS.CreateWoWButton(step2Box, 106, 20, "Export Alts", false)
-    btnExpStr:SetPoint("LEFT", btnImpStr, "RIGHT", 6, 0)
-    btnExpStr:SetScript("OnClick", function() NS.FireCallback("OPEN_POPUP", "export") end)
 
     selectAllCheck = NS.CreateDarkCheckbox(step2Box, "Select All", function(checked)
         if NS.SetAllAltsEnabled then
@@ -1117,7 +1104,7 @@ local function BuildMainFrame()
             RefreshAllBatchViews()
         end
     end)
-    selectAllCheck:SetPoint("TOPLEFT", 10, -61)
+    selectAllCheck:SetPoint("TOPLEFT", 10, -38)
     selectAllCheck:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Select / Deselect All Alts", 0.92, 0.84, 0.52)
@@ -1128,8 +1115,8 @@ local function BuildMainFrame()
 
     for i = 1, ROSTER_VISIBLE_ROWS do
         local row = CreateFrame("Frame", nil, step2Box)
-        row:SetSize(336, 22)
-        row:SetPoint("TOPLEFT", 10, -83 - ((i - 1) * 24))
+        row:SetSize(336, 20)
+        row:SetPoint("TOPLEFT", 10, -58 - ((i - 1) * 22))
         NS.ApplyThemedSurface(row, "row")
 
         local chk = NS.CreateDarkCheckbox(row, "", function(checked)
@@ -1446,6 +1433,7 @@ NS.RegisterCallback("MAIL_OPENED", function()
             NS.EnsureSendMailTabOpen()
         end
     end
+    RefreshAllBatchViews()
 end)
 
 NS.RegisterCallback("MAIL_ENDED", function()

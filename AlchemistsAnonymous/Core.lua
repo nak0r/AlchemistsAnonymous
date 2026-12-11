@@ -49,6 +49,7 @@ function NS.GetRealmData(realm, faction)
     node.knownChars = node.knownChars or {}
     node.roster = node.roster or {}
     node.history = node.history or {}
+    node.mailQueue = node.mailQueue or {}
     return node
 end
 
@@ -120,6 +121,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         if arg1 == addonName then
             NS.GetSettings()
             NS.GetRealmData()
+            if NS.SyncStagedQueueFromSaved then
+                NS.SyncStagedQueueFromSaved()
+            end
             NS.FireCallback("ADDON_READY")
         end
     elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" or event == "SKILL_LINES_CHANGED" then
@@ -127,6 +131,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             NS.RecordCurrentCharacter()
         end
         if event == "PLAYER_LOGIN" then
+            if NS.SyncStagedQueueFromSaved then
+                NS.SyncStagedQueueFromSaved()
+            end
             if NS.PruneOldHistory then
                 NS.PruneOldHistory()
             end

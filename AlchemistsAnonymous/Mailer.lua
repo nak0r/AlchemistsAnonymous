@@ -8,6 +8,8 @@ local state = {
     itemID = NS.SCARLET_RUBY_ID,
     itemName = NS.SCARLET_RUBY_NAME,
     stackSize = 5,
+    bundleItems = nil,
+    bundleIdx = 1,
     totalSent = 0,
     retryCount = 0,
     statusText = "Idle",
@@ -24,9 +26,54 @@ local function SetStatus(text)
 end
 
 
+local function CloneStagedEntry(src)
+    if type(src) ~= "table" then return nil end
+    return {
+        index = src.index,
+        name = src.name,
+        source = src.source,
+        itemID = src.itemID,
+        stackSize = src.stackSize,
+        isCustom = src.isCustom,
+    }
+end
+
+local function SaveStagedQueueToRealm(sq)
+    if not NS.GetRealmData then return end
+    local node = NS.GetRealmData()
+    node.mailQueue = {}
+    for i = 1, #(sq or {}) do
+        local copy = CloneStagedEntry(sq[i])
+        if copy then
+            table.insert(node.mailQueue, copy)
+        end
+    end
+end
+
+function NS.SyncStagedQueueFromSaved()
+    if not NS.GetRealmData then
+        state.stagedQueue = state.stagedQueue or {}
+        return state.stagedQueue
+    end
+    local node = NS.GetRealmData()
+    node.mailQueue = node.mailQueue or {}
+    local restored = {}
+    for i = 1, #node.mailQueue do
+        local copy = CloneStagedEntry(node.mailQueue[i])
+        if copy then
+            table.insert(restored, copy)
+        end
+    end
+    state.stagedQueue = restored
+    return state.stagedQueue
+end
+
 local function EnsureStagedQueueInitialized()
     if state.stagedQueue == nil then
-        state.stagedQueue = NS.GetActiveAlts()
+        if NS.GetRealmData then
+            return NS.SyncStagedQueueFromSaved()
+        end
+        state.stagedQueue = {}
     end
     return state.stagedQueue
 end
@@ -43,36 +90,31 @@ function NS.AddSelectedAltsToQueue()
         return 0
     end
 
-    local byName = {}
-    for i = 1, #sq do
-        if sq[i].name then
-            byName[sq[i].name:lower()] = i
-        end
-    end
-
-    local added, updated = 0, 0
+    local added, appended = 0, 0
     for i = 1, #active do
         local alt = active[i]
-        local key = alt.name:lower()
-        local existingIdx = byName[key]
-        if existingIdx then
-            sq[existingIdx] = alt
-            updated = updated + 1
-        else
-            table.insert(sq, alt)
-            byName[key] = #sq
-            added = added + 1
-        end
+        table.insert(sq, {
+            index = alt.index,
+            name = alt.name,
+            source = alt.source,
+            itemID = alt.itemID,
+            stackSize = alt.stackSize,
+            isCustom = alt.isCustom,
+        })
+        added = added + 1
+        appended = appended + 1
     end
 
+    SaveStagedQueueToRealm(sq)
     SetStatus(string.format("Queue: %d alt(s) ready", #sq))
     NS.FireCallback("MAILER_STATE_CHANGED", state)
-    return added, updated
+    return added, appended
 end
 
 function NS.ClearMailQueue()
     if state.mode ~= "IDLE" then return end
     state.stagedQueue = {}
+    SaveStagedQueueToRealm(state.stagedQueue)
     SetStatus("Queue cleared")
     NS.FireCallback("MAILER_STATE_CHANGED", state)
 end
@@ -82,8 +124,59 @@ function NS.RemoveStagedQueueIndex(idx)
     local sq = EnsureStagedQueueInitialized()
     if idx >= 1 and idx <= #sq then
         table.remove(sq, idx)
+        SaveStagedQueueToRealm(sq)
+        SetStatus(string.format("Queue: %d alt(s) ready", #sq))
         NS.FireCallback("MAILER_STATE_CHANGED", state)
     end
+end
+
+function NS.RemoveStagedQueueRecipient(recipientName)
+    if state.mode ~= "IDLE" or not recipientName or recipientName == "" then return end
+    local sq = EnsureStagedQueueInitialized()
+    local targetLower = recipientName:lower()
+    local removed = false
+    for idx = #sq, 1, -1 do
+        local e = sq[idx]
+        if e and e.name and e.name:lower() == targetLower then
+            table.remove(sq, idx)
+            removed = true
+        end
+    end
+    if removed then
+        SaveStagedQueueToRealm(sq)
+        SetStatus(string.format("Queue: %d alt(s) ready", #sq))
+        NS.FireCallback("MAILER_STATE_CHANGED", state)
+    end
+end
+
+function NS.RemoveQueuedItemForRecipient(recipientName, itemID)
+    if state.mode ~= "IDLE" or not recipientName or recipientName == "" or not itemID then
+        return false
+    end
+    local sq = EnsureStagedQueueInitialized()
+    local s = NS.GetSettings and NS.GetSettings() or {}
+    local defaultItemID = s.dispatchItemID or NS.SCARLET_RUBY_ID
+    local targetName = recipientName:lower()
+    local targetID = tonumber(itemID) or itemID
+    local removed = false
+
+    for idx = #sq, 1, -1 do
+        local e = sq[idx]
+        if e and e.name and e.name:lower() == targetName then
+            local resolvedID = tonumber(e.itemID or defaultItemID) or (e.itemID or defaultItemID)
+            if resolvedID == targetID then
+                table.remove(sq, idx)
+                removed = true
+            end
+        end
+    end
+
+    if removed then
+        SaveStagedQueueToRealm(sq)
+        SetStatus(#sq > 0 and string.format("Queue: %d alt(s) ready", #sq) or "Queue cleared")
+        NS.FireCallback("MAILER_STATE_CHANGED", state)
+    end
+    return removed
 end
 
 function NS.GetMailerState()
@@ -424,37 +517,273 @@ local function FindEmptyGeneralSlot()
     return nil
 end
 
+
+local function GetEntryItemAndStack(alt, defaultItemID, defaultStack)
+    local itemID = (alt and alt.itemID) or defaultItemID
+    local stack = tonumber(alt and alt.stackSize) or defaultStack
+    local cat = NS.GetCatalogEntry(itemID)
+    local maxStack = tonumber(cat and cat.maxStack) or 20
+    if maxStack >= 1 and stack > maxStack then
+        stack = maxStack
+    elseif stack < 1 then
+        stack = 1
+    end
+    return itemID, stack, cat
+end
+
+local function BuildGroupedRecipientEntries(sourceList, defaultItemID, defaultStack)
+    local groups = {}
+    local groupOrder = {}
+
+    for i = 1, #sourceList do
+        local alt = sourceList[i]
+        local rawName = alt and alt.name
+        if rawName and rawName ~= "" then
+            local key = rawName:lower()
+            local itemID, stack, cat = GetEntryItemAndStack(alt, defaultItemID, defaultStack)
+            local grp = groups[key]
+            if not grp then
+                grp = {
+                    name = rawName,
+                    index = alt.index,
+                    source = alt.source,
+                    items = {},
+                    itemOrder = {},
+                    byItemID = {},
+                    hasCustom = false,
+                }
+                groups[key] = grp
+                table.insert(groupOrder, key)
+            end
+            if alt.itemID ~= nil or alt.stackSize ~= nil then
+                grp.hasCustom = true
+            end
+
+            local itemRec = grp.byItemID[itemID]
+            if not itemRec then
+                itemRec = {
+                    itemID = itemID,
+                    itemName = (cat and cat.name) or ("Item #" .. tostring(itemID)),
+                    quality = (cat and cat.quality) or 1,
+                    icon = GetItemIcon(itemID) or (cat and cat.icon) or "Interface\\Icons\\INV_Misc_Gem_Ruby_02",
+                    stackSize = stack,
+                    isCustom = (alt.itemID ~= nil or alt.stackSize ~= nil),
+                }
+                grp.byItemID[itemID] = itemRec
+                table.insert(grp.items, itemRec)
+                table.insert(grp.itemOrder, itemID)
+            else
+                local maxStack = tonumber(cat and cat.maxStack) or 20
+                itemRec.stackSize = math.min(maxStack, (tonumber(itemRec.stackSize) or 0) + stack)
+                if alt.itemID ~= nil or alt.stackSize ~= nil then
+                    itemRec.isCustom = true
+                end
+            end
+        end
+    end
+
+    local out = {}
+    for g = 1, #groupOrder do
+        local grp = groups[groupOrder[g]]
+        local primary = grp.items[1]
+        local labels = {}
+        for k = 1, #grp.items do
+            local it = grp.items[k]
+            table.insert(labels, string.format("%s x%d", it.itemName, it.stackSize))
+        end
+        table.insert(out, {
+            index = grp.index,
+            name = grp.name,
+            source = grp.source,
+            hasCustom = grp.hasCustom,
+            items = grp.items,
+            itemID = primary and primary.itemID or defaultItemID,
+            itemName = primary and primary.itemName or NS.SCARLET_RUBY_NAME,
+            quality = primary and primary.quality or 1,
+            icon = primary and primary.icon or "Interface\\Icons\\INV_Misc_Gem_Ruby_02",
+            stackSize = primary and primary.stackSize or defaultStack,
+            isCustom = primary and primary.isCustom or false,
+            summaryLabel = table.concat(labels, ", "),
+        })
+    end
+    return out
+end
+
+local function FormatBundleSubject(fmt, items)
+    if not items or #items == 0 then
+        return fmt:gsub("{item}", NS.SCARLET_RUBY_NAME):gsub("{amount}", "1")
+    end
+    if #items == 1 then
+        local first = items[1]
+        return fmt:gsub("{item}", first.itemName):gsub("{amount}", tostring(first.stackSize))
+    end
+    local parts = {}
+    local totalAmt = 0
+    for i = 1, #items do
+        local it = items[i]
+        totalAmt = totalAmt + (tonumber(it.stackSize) or 0)
+        table.insert(parts, string.format("%s x%d", it.itemName, it.stackSize))
+    end
+    local combinedItems = table.concat(parts, ", ")
+    local subj = fmt:gsub("{item}", combinedItems):gsub("{amount}", tostring(totalAmt))
+    if #subj > 64 then
+        subj = combinedItems:sub(1, 64)
+    end
+    return subj
+end
+
+local function HasAnyLockedSlot(itemID)
+    for bag = 0, 4 do
+        local numSlots = GetContainerNumSlots(bag) or 0
+        for slot = 1, numSlots do
+            if GetContainerItemID(bag, slot) == itemID then
+                local _, _, locked = GetContainerItemInfo(bag, slot)
+                if locked then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function ClearCursorSafe()
+    if CursorHasItem and CursorHasItem() then
+        ClearCursor()
+    end
+end
+
+local function AttachAllBundleItems(items)
+    if not items or #items == 0 then
+        return false, "No items queued"
+    end
+    ClearCursorSafe()
+
+    local maxSlots = ATTACHMENTS_MAX_SEND or 12
+    local wantedCount = math.min(#items, maxSlots)
+
+    local attachedByItem = {}
+    for slotIdx = 1, maxSlots do
+        local name, _, count = GetSendMailItem(slotIdx)
+        if name then
+            local link = GetSendMailItemLink and GetSendMailItemLink(slotIdx)
+            local id = link and tonumber(link:match("item:(%d+)"))
+            local matchedID = id
+            if not matchedID then
+                for w = 1, wantedCount do
+                    if items[w].itemName == name then
+                        matchedID = items[w].itemID
+                        break
+                    end
+                end
+            end
+            if matchedID then
+                attachedByItem[matchedID] = (attachedByItem[matchedID] or 0) + (count or 1)
+            end
+        end
+    end
+
+    for w = 1, wantedCount do
+        local req = items[w]
+        local alreadyAttached = attachedByItem[req.itemID] or 0
+        local remainingNeeded = (tonumber(req.stackSize) or 1) - alreadyAttached
+
+        if remainingNeeded > 0 then
+            if HasAnyLockedSlot(req.itemID) then
+                return false, "Bag update pending"
+            end
+
+            local exactBag, exactSlot = FindSlotWithExactCount(req.itemID, remainingNeeded)
+            if exactBag then
+                PickupContainerItem(exactBag, exactSlot)
+                ClickSendMailItemButton()
+                ClearCursorSafe()
+                return false, "Attaching item (pending)"
+            end
+
+            local bigBag, bigSlot = FindSlotGreaterThan(req.itemID, remainingNeeded)
+            if bigBag then
+                local emptyBag, emptySlot = FindEmptyGeneralSlot()
+                if not emptyBag then
+                    return false, "No free bag slot for split"
+                end
+                SplitContainerItem(bigBag, bigSlot, remainingNeeded)
+                if CursorHasItem() then
+                    PickupContainerItem(emptyBag, emptySlot)
+                    ClearCursorSafe()
+                end
+                return false, "Splitting stack (pending)"
+            end
+
+            local partials = GetAllPartialSlots(req.itemID, remainingNeeded)
+            if #partials >= 2 then
+                local dst = partials[1]
+                local src = partials[2]
+                local neededTopUp = remainingNeeded - dst.count
+                if src.count <= neededTopUp then
+                    PickupContainerItem(src.bag, src.slot)
+                    if CursorHasItem() then
+                        PickupContainerItem(dst.bag, dst.slot)
+                        ClearCursorSafe()
+                    end
+                    return false, "Merging stacks (pending)"
+                else
+                    SplitContainerItem(src.bag, src.slot, neededTopUp)
+                    if CursorHasItem() then
+                        PickupContainerItem(dst.bag, dst.slot)
+                        ClearCursorSafe()
+                    end
+                    return false, "Merging partial stack (pending)"
+                end
+            end
+
+            return false, "Unable to assemble " .. tostring(req.itemName) .. " x" .. tostring(remainingNeeded)
+        end
+    end
+
+    return true
+end
+
 function NS.GetBatchRequirementSummary()
     local isRunning = (state.mode ~= "IDLE" and state.queue and #state.queue > 0)
-    local active = isRunning and state.queue or EnsureStagedQueueInitialized()
+    local rawActive = isRunning and state.queue or EnsureStagedQueueInitialized()
     local s = NS.GetSettings()
     local defaultItemID = s.dispatchItemID or NS.SCARLET_RUBY_ID
     local defaultStack = tonumber(s.stackSize) or 5
+
+    local startIdx = isRunning and math.max(1, tonumber(state.pos) or 1) or 1
+    local slice = {}
+    for i = startIdx, #rawActive do
+        table.insert(slice, rawActive[i])
+    end
+    local grouped = BuildGroupedRecipientEntries(slice, defaultItemID, defaultStack)
 
     local neededByItem = {}
     local order = {}
     local needsSplit = false
 
-    local startIdx = isRunning and math.max(1, tonumber(state.pos) or 1) or 1
-    for i = startIdx, #active do
-        local alt = active[i]
-        local itemID = alt.itemID or defaultItemID
-        local stack = tonumber(alt.stackSize) or defaultStack
-        if not neededByItem[itemID] then
-            neededByItem[itemID] = 0
-            table.insert(order, itemID)
-        end
-        neededByItem[itemID] = neededByItem[itemID] + stack
-        local cat = NS.GetCatalogEntry(itemID)
-        local maxStack = cat.maxStack or 20
-        if stack < maxStack and stack > 1 then
-            needsSplit = true
+    for g = 1, #grouped do
+        local grp = grouped[g]
+        for k = 1, #(grp.items or {}) do
+            local it = grp.items[k]
+            local itemID = it.itemID
+            local stack = tonumber(it.stackSize) or 1
+            if not neededByItem[itemID] then
+                neededByItem[itemID] = 0
+                table.insert(order, itemID)
+            end
+            neededByItem[itemID] = neededByItem[itemID] + stack
+            local cat = NS.GetCatalogEntry(itemID)
+            local maxStack = tonumber(cat and cat.maxStack) or 20
+            if stack < maxStack and stack > 1 then
+                needsSplit = true
+            end
         end
     end
 
     local totalNeeded = 0
     local totalAvailableForNeeded = 0
-    local allStockOk = (#active > 0)
+    local allStockOk = (#grouped > 0)
     local firstShortageText = nil
 
     for i = 1, #order do
@@ -473,7 +802,7 @@ function NS.GetBatchRequirementSummary()
     end
 
     return {
-        activeCount = #active,
+        activeCount = #grouped,
         distinctItems = #order,
         order = order,
         neededByItem = neededByItem,
@@ -510,19 +839,37 @@ function NS.GetMailQueueReportData()
     end
 
     local isRunning = (state.mode ~= "IDLE" and state.queue and #state.queue > 0)
-    local sourceList = isRunning and state.queue or EnsureStagedQueueInitialized()
+    local groupedList
+    if isRunning then
+        groupedList = BuildGroupedRecipientEntries(state.queue, defaultItemID, defaultStack)
+    else
+        local sourceList = EnsureStagedQueueInitialized()
+        groupedList = BuildGroupedRecipientEntries(sourceList, defaultItemID, defaultStack)
+    end
     local node = NS.GetRealmData()
     local entries = {}
 
-    for i = 1, #sourceList do
-        local alt = sourceList[i]
-        local itemID = alt.itemID or defaultItemID
-        local stack = tonumber(alt.stackSize) or defaultStack
-        local cat = NS.GetCatalogEntry(itemID)
-        local have = NS.GetItemBagCount(itemID)
-        local stockOk = have >= stack
-        local isCustom = (alt.itemID ~= nil or alt.stackSize ~= nil)
-        local charInfo = node.knownChars and node.knownChars[alt.name]
+    for i = 1, #groupedList do
+        local grp = groupedList[i]
+        local charInfo = node.knownChars and node.knownChars[grp.name]
+        local allOk = true
+        local minHave = nil
+        local minReq = nil
+        for k = 1, #(grp.items or {}) do
+            local it = grp.items[k]
+            local have = NS.GetItemBagCount(it.itemID)
+            local req = tonumber(it.stackSize) or 1
+            if have < req then
+                allOk = false
+                if minHave == nil or have < minHave then
+                    minHave = have
+                    minReq = req
+                end
+            end
+        end
+        local primaryItem = grp.items[1]
+        local primaryHave = primaryItem and NS.GetItemBagCount(primaryItem.itemID) or 0
+        local primaryReq = primaryItem and (tonumber(primaryItem.stackSize) or 1) or defaultStack
 
         local statusText, statusHex
         if isRunning then
@@ -537,27 +884,29 @@ function NS.GetMailQueueReportData()
                 statusHex = "8E939E"
             end
         else
-            if stockOk then
+            if allOk then
                 statusText = "Queued: Ready"
                 statusHex = "6BD184"
             else
-                statusText = string.format("Queued: Short (%d/%d)", have, stack)
+                statusText = string.format("Queued: Short (%d/%d)", minHave or primaryHave, minReq or primaryReq)
                 statusHex = "D96B6B"
             end
         end
 
         table.insert(entries, {
-            rosterIndex = alt.index,
-            name = alt.name,
+            rosterIndex = grp.index,
+            name = grp.name,
             classFile = charInfo and charInfo.classFile,
-            itemID = itemID,
-            itemName = cat.name,
-            quality = cat.quality or 1,
-            icon = GetItemIcon(itemID) or cat.icon or "Interface\\Icons\\INV_Misc_Gem_Ruby_02",
-            stackSize = stack,
-            isCustom = isCustom,
-            bagCount = have,
-            stockOk = stockOk,
+            itemID = grp.itemID,
+            itemName = grp.itemName,
+            quality = grp.quality or 1,
+            icon = grp.icon,
+            stackSize = grp.stackSize,
+            items = grp.items,
+            summaryLabel = grp.summaryLabel,
+            isCustom = grp.isCustom,
+            bagCount = primaryHave,
+            stockOk = allOk,
             statusText = statusText,
             statusHex = statusHex,
         })
@@ -590,27 +939,6 @@ function NS.CanStartBatch()
         return false, "Need 1 free bag slot to split stacks"
     end
     return true, "Ready"
-end
-
-local function ClearCursorSafe()
-    if CursorHasItem and CursorHasItem() then
-        ClearCursor()
-    end
-end
-
-local function HasAnyLockedSlot(itemID)
-    for bag = 0, 4 do
-        local numSlots = GetContainerNumSlots(bag) or 0
-        for slot = 1, numSlots do
-            if GetContainerItemID(bag, slot) == itemID then
-                local _, _, locked = GetContainerItemInfo(bag, slot)
-                if locked then
-                    return true
-                end
-            end
-        end
-    end
-    return false
 end
 
 local function GetSendMailAttachmentInfo()
@@ -728,36 +1056,42 @@ local function StepDispatch()
         state.mode = "IDLE"
         state.pendingAction = nil
         state.stagedQueue = {}
+        SaveStagedQueueToRealm(state.stagedQueue)
         NS.PrintSummary(string.format("Batch finished: %d/%d alts sent.", state.totalSent, #state.queue))
         SetStatus(string.format("Completed (%d/%d sent)", state.totalSent, #state.queue))
         return
     end
 
     local settings = NS.GetSettings()
-    local targetItemID = alt.itemID or settings.dispatchItemID or NS.SCARLET_RUBY_ID
-    local targetCat = NS.GetCatalogEntry(targetItemID)
-    local targetStack = tonumber(alt.stackSize) or tonumber(settings.stackSize) or 5
+    local defaultItemID = settings.dispatchItemID or NS.SCARLET_RUBY_ID
+    local defaultStack = tonumber(settings.stackSize) or 5
+    local bundle = alt.items or BuildGroupedRecipientEntries({ alt }, defaultItemID, defaultStack)[1].items
 
-    state.itemID = targetItemID
-    state.itemName = targetCat.name
-    state.stackSize = targetStack
-
-    if NS.GetItemBagCount(state.itemID) < state.stackSize then
-        state.mode = "IDLE"
-        state.pendingAction = nil
-        NS.PrintSummary("Out of " .. state.itemName .. " — batch stopped.")
-        SetStatus("Stopped: Out of " .. state.itemName)
-        return
+    for k = 1, #bundle do
+        local it = bundle[k]
+        if NS.GetItemBagCount(it.itemID) < (tonumber(it.stackSize) or 1) then
+            state.mode = "IDLE"
+            state.pendingAction = nil
+            NS.PrintSummary("Out of " .. it.itemName .. " — batch stopped.")
+            SetStatus("Stopped: Out of " .. it.itemName)
+            return
+        end
     end
+
+    local primary = bundle[1]
+    state.itemID = primary.itemID
+    state.itemName = primary.itemName
+    state.stackSize = primary.stackSize
+    state.bundleItems = bundle
 
     state.currentTarget = alt
     SetSendMailRecipient(alt.name)
 
-    local ok, errReason = AttachItemToSendSlot()
+    local ok, errReason = AttachAllBundleItems(bundle)
     if not ok then
         if errReason and errReason:find("pending") then
             ScheduleTimer(0.25, "STEP")
-            SetStatus("Assembling stack for " .. alt.name .. "...")
+            SetStatus("Assembling items for " .. alt.name .. "...")
             return
         end
         state.mode = "PAUSED"
@@ -766,19 +1100,8 @@ local function StepDispatch()
         return
     end
 
-    local attachedName, attachedCount, attachedID = GetSendMailAttachmentInfo()
-    if attachedName and attachedName ~= "" then
-        state.itemName = attachedName
-        if attachedCount and attachedCount > 0 then
-            state.stackSize = attachedCount
-        end
-        if attachedID then
-            state.itemID = attachedID
-        end
-    end
-
     local fmt = settings.mailSubjectFmt or "{item} x{amount}"
-    local subj = fmt:gsub("{item}", state.itemName):gsub("{amount}", tostring(state.stackSize))
+    local subj = FormatBundleSubject(fmt, bundle)
     if SendMailSubjectEditBox then
         SendMailSubjectEditBox:SetText(subj)
     end
@@ -788,7 +1111,8 @@ local function StepDispatch()
     state.mode = "SENDING"
     state.sentThisAlt = false
     state.pendingAction = nil
-    SetStatus(string.format("Sending %s x%d to %s (%d/%d)...", state.itemName, state.stackSize, alt.name, state.pos, #state.queue))
+    local desc = alt.summaryLabel or string.format("%s x%d", state.itemName, state.stackSize)
+    SetStatus(string.format("Sending %s to %s (%d/%d)...", desc, alt.name, state.pos, #state.queue))
     SendMail(alt.name, subj, "")
 end
 
@@ -804,10 +1128,7 @@ function NS.StartOrToggleBatch()
         local cat = NS.GetCatalogEntry(selID)
 
         local sq = EnsureStagedQueueInitialized()
-        state.queue = {}
-        for i = 1, #sq do
-            table.insert(state.queue, sq[i])
-        end
+        state.queue = BuildGroupedRecipientEntries(sq, selID, tonumber(settings.stackSize) or 5)
         state.pos = 1
         state.itemID = selID
         state.itemName = cat.name
@@ -849,6 +1170,7 @@ function NS.SkipCurrentAlt()
         state.mode = "IDLE"
         state.pendingAction = nil
         state.stagedQueue = {}
+        SaveStagedQueueToRealm(state.stagedQueue)
         SetStatus(string.format("Completed (%d/%d sent)", state.totalSent, #state.queue))
         return
     end
@@ -868,15 +1190,27 @@ mailEvents:SetScript("OnEvent", function(self, event, arg1)
         local alt = state.queue[state.pos]
         if alt then
             state.totalSent = state.totalSent + 1
+            local sentBundle = state.bundleItems or alt.items or {
+                { itemName = state.itemName, itemID = state.itemID, stackSize = state.stackSize }
+            }
             if NS.RecordMailHistory then
-                NS.RecordMailHistory(alt.name, state.itemName, state.itemID, state.stackSize)
+                local first = sentBundle[1]
+                NS.RecordMailHistory(
+                    alt.name,
+                    first and first.itemName or state.itemName,
+                    first and first.itemID or state.itemID,
+                    first and first.stackSize or state.stackSize,
+                    sentBundle
+                )
             end
             local settings = NS.GetSettings()
             if settings.autoDisableSent and NS.ToggleAltEnabled then
                 NS.ToggleAltEnabled(alt.index, false)
             end
-            NS.PrintVerbose(string.format("Sent %s x%d to %s.", state.itemName, state.stackSize, alt.name))
+            local logSummary = alt.summaryLabel or string.format("%s x%d", state.itemName, state.stackSize)
+            NS.PrintVerbose(string.format("Sent %s to %s.", logSummary, alt.name))
         end
+        state.bundleItems = nil
 
         state.retryCount = 0
         state.pos = state.pos + 1
@@ -886,6 +1220,7 @@ mailEvents:SetScript("OnEvent", function(self, event, arg1)
             state.mode = "IDLE"
             state.pendingAction = nil
             state.stagedQueue = {}
+            SaveStagedQueueToRealm(state.stagedQueue)
             NS.PrintSummary(string.format("Batch finished: %d/%d alts sent.", state.totalSent, #state.queue))
             SetStatus(string.format("Completed (%d/%d sent)", state.totalSent, #state.queue))
         else
@@ -919,6 +1254,7 @@ mailEvents:SetScript("OnEvent", function(self, event, arg1)
             if #state.queue == 0 or state.pos > #state.queue then
                 state.mode = "IDLE"
                 state.stagedQueue = {}
+                SaveStagedQueueToRealm(state.stagedQueue)
                 SetStatus(string.format("Completed (%d/%d sent)", state.totalSent, #state.queue))
                 NS.FireCallback("MAILER_STATE_CHANGED", state)
                 return
