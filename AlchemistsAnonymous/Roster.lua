@@ -525,8 +525,14 @@ function NS.GetAccountCooldownSummary()
         end
     end
 
-    table.sort(txAlts, function(a, b) return a.name:lower() < b.name:lower() end)
-    table.sort(ipAlts, function(a, b) return a.name:lower() < b.name:lower() end)
+    -- Ready alts first, then least cooldown remaining; ties alphabetical
+    local function ByCooldown(a, b)
+        local ra, rb = a.onCD and a.rem or 0, b.onCD and b.rem or 0
+        if ra ~= rb then return ra < rb end
+        return a.name:lower() < b.name:lower()
+    end
+    table.sort(txAlts, ByCooldown)
+    table.sort(ipAlts, ByCooldown)
 
     return {
         txReady = txReadyCount,

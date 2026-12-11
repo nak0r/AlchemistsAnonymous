@@ -192,7 +192,7 @@ local function BuildQuickTransmuteFrame()
                 local e = entries[i]
                 local cHex = (e.classFile and NS.CLASS_COLORS and NS.CLASS_COLORS[e.classFile]) or "E6E8ED"
                 local statusStr = e.onCD
-                    and ("|cffe56666CD (" .. NS.FormatCooldown(e.rem) .. ")|r")
+                    and ("|cffe56666" .. NS.FormatCooldown(e.rem) .. "|r")
                     or "|cff6bd184Ready|r"
                 GameTooltip:AddLine(string.format("  |cff%s%s|r: %s", cHex, e.name, statusStr), 0.85, 0.88, 0.92)
             end
