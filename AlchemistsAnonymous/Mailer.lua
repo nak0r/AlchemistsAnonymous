@@ -159,15 +159,33 @@ function NS.RemoveQueuedItemForRecipient(recipientName, itemID)
     local targetName = recipientName:lower()
     local targetID = tonumber(itemID) or itemID
     local removed = false
+    local firstIdx = nil
+    local kept = {}
 
-    for idx = #sq, 1, -1 do
+    -- Pull out all of this recipient's entries, keeping the ones for other items
+    for idx = 1, #sq do
         local e = sq[idx]
         if e and e.name and e.name:lower() == targetName then
+            firstIdx = firstIdx or idx
             local resolvedID = tonumber(e.itemID or defaultItemID) or (e.itemID or defaultItemID)
             if resolvedID == targetID then
-                table.remove(sq, idx)
                 removed = true
+            else
+                table.insert(kept, e)
             end
+        end
+    end
+
+    if removed then
+        for idx = #sq, firstIdx, -1 do
+            local e = sq[idx]
+            if e and e.name and e.name:lower() == targetName then
+                table.remove(sq, idx)
+            end
+        end
+        -- Reinsert remaining items at the recipient's original spot so list order stays stable
+        for k = 1, #kept do
+            table.insert(sq, firstIdx + k - 1, kept[k])
         end
     end
 
