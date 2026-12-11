@@ -28,6 +28,12 @@ function NS.GetSettings()
     return AlchemistsAnonymousDB.settings
 end
 
+function NS.GetActiveTheme()
+    local s = NS.GetSettings()
+    local key = s.uiTheme or "slate"
+    return NS.UI_THEMES[key] or NS.UI_THEMES.slate
+end
+
 function NS.GetRealmData(realm, faction)
     AlchemistsAnonymousDB = AlchemistsAnonymousDB or {}
     AlchemistsAnonymousDB.realms = AlchemistsAnonymousDB.realms or {}
@@ -48,6 +54,7 @@ end
 
 function NS.ResetSettingsToDefault()
     AlchemistsAnonymousDB.settings = DeepCopyDefaults(NS.DEFAULT_SETTINGS, {})
+    NS.FireCallback("THEME_CHANGED", AlchemistsAnonymousDB.settings.uiTheme)
     NS.FireCallback("SETTINGS_CHANGED", AlchemistsAnonymousDB.settings)
     NS.Print("Settings reset to defaults.")
 end
@@ -75,43 +82,56 @@ local function HandleSlashCommand(msg)
         NS.FireCallback("OPEN_POPUP", "export")
     elseif msg == "import" then
         NS.FireCallback("OPEN_POPUP", "import")
+    elseif msg == "quick" or msg == "qt" then
+        NS.FireCallback("TOGGLE_QUICK_TRANSMUTE")
+    elseif msg == "clear" then
+        if NS.ClearMailQueue then
+            NS.ClearMailQueue()
+        end
     elseif msg == "reset" then
         NS.ResetWindowPosition()
     else
-        NS.Print("Commands: /aa (toggle), /aa show|hide, /aa log, /aa settings, /aa export, /aa import, /aa reset")
+        NS.Print("Commands: /aa (toggle), /aa show|hide, /aa quick, /aa log, /aa settings, /aa export, /aa import, /aa reset")
     end
 end
+
+
+SLASH_ALCHEMISTSANONYMOUS1 = "/aa"
+SLASH_ALCHEMISTSANONYMOUS2 = "/alchemistsanonymous"
+SlashCmdList["ALCHEMISTSANONYMOUS"] = HandleSlashCommand
 
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
+eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
 eventFrame:RegisterEvent("MAIL_SHOW")
 eventFrame:RegisterEvent("MAIL_CLOSED")
 eventFrame:RegisterEvent("TRADE_SKILL_SHOW")
 eventFrame:RegisterEvent("TRADE_SKILL_CLOSE")
 eventFrame:RegisterEvent("TRADE_SKILL_UPDATE")
 eventFrame:RegisterEvent("BAG_UPDATE")
+eventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
-    if event == "ADDON_LOADED" and arg1 == addonName then
+    if event == "ADDON_LOADED" then
         AlchemistsAnonymousDB = AlchemistsAnonymousDB or { profileVersion = 1 }
         AlchemistsAnonymousDB.profileVersion = AlchemistsAnonymousDB.profileVersion or 1
-        NS.GetSettings()
-        NS.GetRealmData()
-
-        SLASH_ALCHEMISTSANONYMOUS1 = "/aa"
-        SLASH_ALCHEMISTSANONYMOUS2 = "/alchemistsanonymous"
-        SlashCmdList["ALCHEMISTSANONYMOUS"] = HandleSlashCommand
-
-        NS.FireCallback("ADDON_READY")
-    elseif event == "PLAYER_LOGIN" then
+        if arg1 == addonName then
+            NS.GetSettings()
+            NS.GetRealmData()
+            NS.FireCallback("ADDON_READY")
+        end
+    elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" or event == "SKILL_LINES_CHANGED" then
         if NS.RecordCurrentCharacter then
             NS.RecordCurrentCharacter()
         end
-        if NS.PruneOldHistory then
-            NS.PruneOldHistory()
+        if event == "PLAYER_LOGIN" then
+            if NS.PruneOldHistory then
+                NS.PruneOldHistory()
+            end
+            NS.FireCallback("PLAYER_READY")
         end
-        NS.FireCallback("PLAYER_READY")
     elseif event == "MAIL_SHOW" then
         NS.FireCallback("MAIL_OPENED")
         local s = NS.GetSettings()
@@ -124,6 +144,12 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         if NS.RecordCurrentCharacter and event == "TRADE_SKILL_SHOW" then
             NS.RecordCurrentCharacter()
         end
+        if NS.SyncCurrentCharacterCooldowns then
+            NS.SyncCurrentCharacterCooldowns()
+        end
+        if NS.ProcessPendingRecipe then
+            NS.ProcessPendingRecipe()
+        end
         NS.FireCallback("TRADESKILL_CHANGED")
         local s = NS.GetSettings()
         if event == "TRADE_SKILL_SHOW" and s.autoOpenAlchemy and NS.IsAlchemyOpen and NS.IsAlchemyOpen() then
@@ -133,5 +159,14 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         NS.FireCallback("TRADESKILL_CHANGED")
     elseif event == "BAG_UPDATE" then
         NS.FireCallback("BAGS_CHANGED", arg1)
+    elseif event == "SPELL_UPDATE_COOLDOWN" then
+        if NS.SyncCurrentCharacterCooldowns then
+            NS.SyncCurrentCharacterCooldowns()
+        end
+        NS.FireCallback("TRADESKILL_CHANGED")
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        if NS.SyncCurrentCharacterCooldowns then
+            NS.SyncCurrentCharacterCooldowns()
+        end
     end
 end)

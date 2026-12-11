@@ -1,87 +1,226 @@
 local addonName, NS = ...
 
--- Prevent unintended ElvUI auto-skinning unless opted in
+local styledFrames = setmetatable({}, { __mode = "k" })
+
 local function GuardSkinning(frame)
     if not frame then return end
     frame._NoElvUISkin = true
     frame.skipElvUISkin = true
 end
 
-function NS.ApplyDarkFrameStyle(frame, borderColor, bgAlpha)
+-- Role can be "window", "panel", "row", "input", or "custom"
+function NS.ApplyThemedSurface(frame, role, customBg, customBorder)
     GuardSkinning(frame)
-    local r, g, b = unpack(borderColor or { 0.43, 0.36, 0.23 })
-    frame:SetBackdrop({
-        bgFile = "Interface\Buttons\WHITE8x8",
-        edgeFile = "Interface\Tooltips\UI-Tooltip-Border",
-        tile = true,
-        tileSize = 8,
-        edgeSize = 12,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    frame:SetBackdropColor(0.02, 0.02, 0.03, bgAlpha or 0.96)
-    frame:SetBackdropBorderColor(r, g, b, 1)
+    local theme = NS.GetActiveTheme()
+    role = role or "panel"
+
+    local bg = customBg
+    local bdr = customBorder
+    if not bg then
+        if role == "window" then
+            bg = theme.bgColor
+        elseif role == "row" then
+            bg = theme.rowColor
+        elseif role == "input" then
+            bg = theme.btnNormal
+        else
+            bg = theme.panelColor
+        end
+    end
+    if not bdr then
+        if role == "window" then
+            bdr = theme.borderColor
+        else
+            bdr = theme.subBorder
+        end
+    end
+
+    if frame.SetBackdrop then
+        frame:SetBackdrop(nil)
+    end
+
+    if not frame._aaBg then
+        local tex = frame:CreateTexture(nil, "BACKGROUND")
+        tex:SetPoint("TOPLEFT", 1, -1)
+        tex:SetPoint("BOTTOMRIGHT", -1, 1)
+        frame._aaBg = tex
+    end
+    frame._aaBg:SetTexture(bg[1], bg[2], bg[3], bg[4] or 0.94)
+
+    if not frame._aaBorders then
+        local top = frame:CreateTexture(nil, "BORDER")
+        top:SetPoint("TOPLEFT", 0, 0)
+        top:SetPoint("TOPRIGHT", 0, 0)
+        top:SetHeight(1)
+
+        local bottom = frame:CreateTexture(nil, "BORDER")
+        bottom:SetPoint("BOTTOMLEFT", 0, 0)
+        bottom:SetPoint("BOTTOMRIGHT", 0, 0)
+        bottom:SetHeight(1)
+
+        local left = frame:CreateTexture(nil, "BORDER")
+        left:SetPoint("TOPLEFT", 0, 0)
+        left:SetPoint("BOTTOMLEFT", 0, 0)
+        left:SetWidth(1)
+
+        local right = frame:CreateTexture(nil, "BORDER")
+        right:SetPoint("TOPRIGHT", 0, 0)
+        right:SetPoint("BOTTOMRIGHT", 0, 0)
+        right:SetWidth(1)
+
+        frame._aaBorders = { top, bottom, left, right }
+    end
+
+    frame.SetFlatBorderColor = function(self, cr, cg, cb, ca)
+        if not self._aaBorders then return end
+        for i = 1, 4 do
+            self._aaBorders[i]:SetTexture(cr, cg, cb, ca or 1)
+        end
+    end
+
+    frame.SetSurfaceFill = function(self, fr, fg, fb, fa)
+        if self._aaBg then
+            self._aaBg:SetTexture(fr, fg, fb, fa or 0.94)
+        end
+    end
+
+    frame.SetHorizontalGradient = function(self, leftRGBA, rightRGBA)
+        if not self._aaGrad then
+            local g = self:CreateTexture(nil, "ARTWORK")
+            g:SetPoint("TOPLEFT", 1, -1)
+            g:SetPoint("BOTTOMRIGHT", -1, 1)
+            g:SetTexture(1, 1, 1, 1)
+            self._aaGrad = g
+        end
+        if leftRGBA and rightRGBA then
+            self._aaGrad:Show()
+            self._aaGrad:SetGradientAlpha(
+                "HORIZONTAL",
+                leftRGBA[1], leftRGBA[2], leftRGBA[3], leftRGBA[4] or 0.72,
+                rightRGBA[1], rightRGBA[2], rightRGBA[3], rightRGBA[4] or 0.72
+            )
+        else
+            self._aaGrad:Hide()
+        end
+    end
+
+    frame:SetFlatBorderColor(bdr[1], bdr[2], bdr[3], bdr[4] or 1)
+    frame._aaRole = role
+    styledFrames[frame] = true
+end
+
+function NS.ApplyDarkFrameStyle(frame, borderColor, bgAlpha)
+    local bg = bgAlpha and { 0.09, 0.10, 0.12, bgAlpha } or nil
+    NS.ApplyThemedSurface(frame, "panel", bg, borderColor)
+end
+
+function NS.RefreshAllThemedWidgets()
+    for frame in pairs(styledFrames) do
+        if frame and frame._aaRole and not frame._aaCustomStyled then
+            NS.ApplyThemedSurface(frame, frame._aaRole)
+        elseif frame and frame.RefreshTheme then
+            frame:RefreshTheme()
+        end
+    end
 end
 
 function NS.CreateWoWButton(parent, width, height, label, isPrimary)
     local btn = CreateFrame("Button", nil, parent)
     GuardSkinning(btn)
     btn:SetSize(width, height)
+    btn._isPrimary = isPrimary and true or false
+    btn._aaCustomStyled = true
 
-    NS.ApplyDarkFrameStyle(btn, isPrimary and { 1.0, 0.82, 0.0 } or { 0.35, 0.29, 0.17 }, 1.0)
-
-    local grad = btn:CreateTexture(nil, "ARTWORK")
-    grad:SetPoint("TOPLEFT", 2, -2)
-    grad:SetPoint("BOTTOMRIGHT", -2, 2)
-    if isPrimary then
-        grad:SetTexture("Interface\Buttons\WHITE8x8")
-        grad:SetGradientAlpha("VERTICAL", 0.22, 0.03, 0.03, 0.95, 0.55, 0.12, 0.12, 0.95)
-    else
-        grad:SetTexture("Interface\Buttons\WHITE8x8")
-        grad:SetGradientAlpha("VERTICAL", 0.06, 0.06, 0.08, 0.9, 0.14, 0.14, 0.18, 0.9)
-    end
-    btn._bgGrad = grad
+    local iconTex = btn:CreateTexture(nil, "OVERLAY")
+    iconTex:SetSize(14, 14)
+    iconTex:SetPoint("LEFT", 6, 0)
+    iconTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    iconTex:Hide()
+    btn.icon = iconTex
 
     local labelFS = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     labelFS:SetPoint("CENTER", 0, 0)
-    labelFS:SetTextColor(1.0, 0.82, 0.0)
     labelFS:SetText(label or "")
     btn.label = labelFS
 
+    function btn:SetIcon(texturePath)
+        if texturePath then
+            self.icon:SetTexture(texturePath)
+            self.icon:Show()
+            self.label:ClearAllPoints()
+            self.label:SetPoint("LEFT", self.icon, "RIGHT", 2, 0)
+            self.label:SetPoint("RIGHT", self, "RIGHT", -1, 0)
+            self.label:SetJustifyH("LEFT")
+        else
+            self.icon:Hide()
+            self.label:ClearAllPoints()
+            self.label:SetPoint("LEFT", self, "LEFT", 4, 0)
+            self.label:SetPoint("RIGHT", self, "RIGHT", -4, 0)
+            self.label:SetJustifyH("CENTER")
+        end
+    end
+
+    btn.RefreshTheme = function(self)
+        local t = NS.GetActiveTheme()
+        local fill = self._customFill or (self._isPrimary and t.btnPrimary or t.btnNormal)
+        local bdr = self._customBorder or (self._isPrimary and t.accentColor or t.subBorder)
+        NS.ApplyThemedSurface(self, "custom", fill, bdr)
+        self._aaCustomStyled = true
+
+        if self:IsEnabled() then
+            if self._gradFrom and self._gradTo then
+                self:SetHorizontalGradient(self._gradFrom, self._gradTo)
+            elseif self.SetHorizontalGradient then
+                self:SetHorizontalGradient(nil, nil)
+            end
+            self.label:SetTextColor(0.95, 0.94, 0.90)
+            if self.icon then
+                self.icon:SetDesaturated(false)
+                self.icon:SetAlpha(1.0)
+            end
+        else
+            if self.SetHorizontalGradient then
+                self:SetHorizontalGradient(nil, nil)
+            end
+            self:SetSurfaceFill(0.13, 0.13, 0.15, 0.65)
+            self:SetFlatBorderColor(0.25, 0.25, 0.28, 0.65)
+            self.label:SetTextColor(0.45, 0.47, 0.51)
+            if self.icon then
+                self.icon:SetDesaturated(true)
+                self.icon:SetAlpha(0.42)
+            end
+        end
+    end
+
+    btn:RefreshTheme()
+
     btn:SetScript("OnEnter", function(self)
-        if self:IsEnabled() then
-            self:SetBackdropBorderColor(1.0, 0.82, 0.0, 1)
+        if not self:IsEnabled() then return end
+        local t = NS.GetActiveTheme()
+        local hi = self._customHoverFill or (self._isPrimary and t.btnPrimHi or t.btnNormalHi)
+        self:SetSurfaceFill(hi[1], hi[2], hi[3], hi[4] or 0.96)
+        if self._gradFrom and self._gradTo then
+            local hiFrom = { math.min(1, self._gradFrom[1] * 1.25), math.min(1, self._gradFrom[2] * 1.25), math.min(1, self._gradFrom[3] * 1.25), 0.90 }
+            local hiTo   = { math.min(1, self._gradTo[1] * 1.25),   math.min(1, self._gradTo[2] * 1.25),   math.min(1, self._gradTo[3] * 1.25),   0.90 }
+            self:SetHorizontalGradient(hiFrom, hiTo)
         end
+        self:SetFlatBorderColor(t.accentColor[1], t.accentColor[2], t.accentColor[3], 0.95)
     end)
+
     btn:SetScript("OnLeave", function(self)
-        if self:IsEnabled() then
-            local cr, cg, cb = unpack(isPrimary and { 1.0, 0.82, 0.0 } or { 0.35, 0.29, 0.17 })
-            self:SetBackdropBorderColor(cr, cg, cb, 1)
-        end
+        self:RefreshTheme()
     end)
 
     local origDisable = btn.Disable
     btn.Disable = function(self)
         origDisable(self)
-        self:SetBackdropBorderColor(0.25, 0.25, 0.28, 0.9)
-        self.label:SetTextColor(0.55, 0.55, 0.58)
-        if self._bgGrad then
-            self._bgGrad:SetGradientAlpha("VERTICAL", 0.05, 0.05, 0.06, 0.8, 0.10, 0.10, 0.12, 0.8)
-        end
+        self:RefreshTheme()
     end
 
     local origEnable = btn.Enable
     btn.Enable = function(self)
         origEnable(self)
-        local cr, cg, cb = unpack(isPrimary and { 1.0, 0.82, 0.0 } or { 0.35, 0.29, 0.17 })
-        self:SetBackdropBorderColor(cr, cg, cb, 1)
-        self.label:SetTextColor(1.0, 0.82, 0.0)
-        if self._bgGrad then
-            if isPrimary then
-                self._bgGrad:SetGradientAlpha("VERTICAL", 0.22, 0.03, 0.03, 0.95, 0.55, 0.12, 0.12, 0.95)
-            else
-                self._bgGrad:SetGradientAlpha("VERTICAL", 0.06, 0.06, 0.08, 0.9, 0.14, 0.14, 0.18, 0.9)
-            end
-        end
+        self:RefreshTheme()
     end
 
     function btn:SetText(txt)
@@ -94,28 +233,67 @@ end
 function NS.CreateDarkCheckbox(parent, labelText, onToggle)
     local box = CreateFrame("CheckButton", nil, parent)
     GuardSkinning(box)
-    box:SetSize(16, 16)
-    NS.ApplyDarkFrameStyle(box, { 0.55, 0.45, 0.29 }, 1.0)
+    box:SetSize(15, 15)
+    box._aaCustomStyled = true
+    NS.ApplyThemedSurface(box, "input")
 
+    -- High-visibility inner fill block when checked so state is unmistakable at a glance
+    local fillTex = box:CreateTexture(nil, "ARTWORK")
+    fillTex:SetPoint("TOPLEFT", 3, -3)
+    fillTex:SetPoint("BOTTOMRIGHT", -3, 3)
+    fillTex:SetTexture(0.28, 0.78, 0.44, 0.95)
+    fillTex:Hide()
+    box.fillTex = fillTex
+
+    -- Crisp checkmark overlay on top of the green fill
     local checkTex = box:CreateTexture(nil, "OVERLAY")
-    checkTex:SetTexture("Interface\Buttons\UI-CheckBox-Check")
+    checkTex:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
     checkTex:SetPoint("TOPLEFT", -2, 2)
     checkTex:SetPoint("BOTTOMRIGHT", 2, -2)
-    checkTex:SetVertexColor(0.12, 1.0, 0.0, 1)
-    box:SetCheckedTexture(checkTex)
+    checkTex:SetVertexColor(0.95, 1.0, 0.95, 1)
+    checkTex:Hide()
+    box.checkTex = checkTex
+
+    local function SyncVisualState(self)
+        local t = NS.GetActiveTheme()
+        local isChecked = self:GetChecked() and true or false
+        if isChecked then
+            self.fillTex:Show()
+            self.checkTex:Show()
+            self:SetSurfaceFill(0.14, 0.30, 0.20, 0.96)
+            self:SetFlatBorderColor(0.35, 0.85, 0.50, 1.0)
+        else
+            self.fillTex:Hide()
+            self.checkTex:Hide()
+            self:SetSurfaceFill(t.btnNormal[1], t.btnNormal[2], t.btnNormal[3], t.btnNormal[4] or 0.95)
+            self:SetFlatBorderColor(t.subBorder[1], t.subBorder[2], t.subBorder[3], 0.95)
+        end
+    end
+
+    box.RefreshTheme = SyncVisualState
+
+    local origSetChecked = box.SetChecked
+    box.SetChecked = function(self, state)
+        origSetChecked(self, state)
+        SyncVisualState(self)
+    end
 
     local textFS = box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     textFS:SetPoint("LEFT", box, "RIGHT", 6, 0)
-    textFS:SetTextColor(0.90, 0.80, 0.50)
+    textFS:SetTextColor(0.84, 0.85, 0.88)
     textFS:SetText(labelText or "")
     box.text = textFS
 
     box:SetScript("OnClick", function(self)
         local checked = self:GetChecked() and true or false
+        SyncVisualState(self)
         if onToggle then
             onToggle(checked)
         end
     end)
+
+    box:SetScript("OnShow", SyncVisualState)
+    SyncVisualState(box)
 
     function box:SetLabel(txt)
         self.text:SetText(txt)
@@ -128,9 +306,10 @@ function NS.CreateDarkEditBox(parent, width, height, isMultiLine)
     local eb = CreateFrame("EditBox", nil, parent)
     GuardSkinning(eb)
     eb:SetSize(width, height)
-    NS.ApplyDarkFrameStyle(eb, { 0.35, 0.29, 0.17 }, 1.0)
+    NS.ApplyThemedSurface(eb, "input")
     eb:SetFontObject("ChatFontNormal")
-    eb:SetTextInsets(6, 6, 4, 4)
+    eb:SetTextColor(0.90, 0.91, 0.93)
+    eb:SetTextInsets(7, 7, 4, 4)
     eb:SetAutoFocus(false)
     if isMultiLine then
         eb:SetMultiLine(true)

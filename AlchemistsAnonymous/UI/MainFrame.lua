@@ -1,33 +1,181 @@
 local addonName, NS = ...
 
-local mainFrame
+local mainFrame, headerDivider, activeTabUnderline
 local tabPanels = {}
 local tabButtons = {}
 local transmuteButtons = {}
+local dispatchListRows = {}
+local dispatchListOffset = 0
 local rosterRows = {}
-local cdLabel, stockLabel, reqLabel, statusLabel, queueLabel, sendBtn, retryBtn, skipBtn, stackDropdown, stackValueText, addEditBox, alchOnlyBox
+local rosterOffset = 0
+local stepBadges = {}
+
+local cdLabel, rosterBoxScrollLabel
+local itemSelectBtn, itemSelectIcon, itemSelectNameFS, itemSelectCountFS
+local stackValueText, stackDecBtn, stackIncBtn
+local addEditBox, clearOverridesBtn, selectAllCheck
+local addSelectedQueueBtn, clearQueueBtn, queueDetailsBtn, qRecipientsValFS, qItemsValFS, qStockValFS, qStatusValFS, qFooterFS
+local sendBtn, retryBtn, skipBtn
+local itemPickerMenu, itemPickerRows, itemPickerTargetAltIndex, itemPickerOffset = nil, {}, nil, 0
+local currentTabKey = "batch"
+
+local DISPATCH_VISIBLE_ROWS = 6
+local ROSTER_VISIBLE_ROWS = 6
+
+local function UpdateTabStyles()
+    local t = NS.GetActiveTheme()
+    if headerDivider then
+        headerDivider:SetTexture(t.borderColor[1], t.borderColor[2], t.borderColor[3], 0.9)
+    end
+    for k, btn in pairs(tabButtons) do
+        btn._customFill = { 0, 0, 0, 0 }
+        btn._customHoverFill = { t.btnNormal[1], t.btnNormal[2], t.btnNormal[3], 0.55 }
+        btn._customBorder = { 0, 0, 0, 0 }
+        btn:RefreshTheme()
+        if k == currentTabKey then
+            btn.label:SetTextColor(t.accentColor[1], t.accentColor[2], t.accentColor[3])
+            if activeTabUnderline then
+                activeTabUnderline:ClearAllPoints()
+                activeTabUnderline:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 4, -5)
+                activeTabUnderline:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -4, -5)
+                activeTabUnderline:SetTexture(t.accentColor[1], t.accentColor[2], t.accentColor[3], 1)
+                activeTabUnderline:Show()
+            end
+        else
+            btn.label:SetTextColor(0.56, 0.59, 0.65)
+        end
+    end
+    for i = 1, #stepBadges do
+        local badge = stepBadges[i]
+        NS.ApplyThemedSurface(badge, "custom", t.btnPrimary, t.accentColor)
+        badge.numFS:SetText("|cff" .. t.headerGold .. tostring(i) .. "|r")
+    end
+end
+
+local function ResolveRecipeIcon(recipe)
+    if recipe.resultItemID then
+        local _, _, _, _, _, _, _, _, _, infoTex = GetItemInfo(recipe.resultItemID)
+        local itemTex = GetItemIcon(recipe.resultItemID)
+        if itemTex then return itemTex end
+        if infoTex then return infoTex end
+    end
+    if recipe.fallbackIcon then
+        return recipe.fallbackIcon
+    end
+    if recipe.spellID then
+        local _, _, spellTex = GetSpellInfo(recipe.spellID)
+        if spellTex then return spellTex end
+    end
+    return "Interface\Icons\INV_Misc_Gem_01"
+end
+
+local function AddAccountCooldownTooltip(owner, labelTitle, entries, emptyMsg)
+    if not owner then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    GameTooltip:AddLine(labelTitle, 0.92, 0.84, 0.52)
+    if not entries or #entries == 0 then
+        GameTooltip:AddLine(emptyMsg or "No tracked alts on this account yet.", 0.65, 0.68, 0.74)
+    else
+        for i = 1, #entries do
+            local e = entries[i]
+            local cHex = (e.classFile and NS.CLASS_COLORS and NS.CLASS_COLORS[e.classFile]) or "E6E8ED"
+            local statusStr = e.onCD
+                and ("|cffe56666CD (" .. NS.FormatCooldown(e.rem) .. ")|r")
+                or "|cff6bd184Ready|r"
+            GameTooltip:AddLine(string.format("|cff%s%s|r: %s", cHex, e.name, statusStr), 0.85, 0.88, 0.92)
+        end
+    end
+    GameTooltip:Show()
+end
 
 local function RefreshTransmutes()
     if not mainFrame or not mainFrame:IsShown() then return end
+    if NS.SyncCurrentCharacterCooldowns then
+        NS.SyncCurrentCharacterCooldowns()
+    end
+    local t = NS.GetActiveTheme()
+    local hasAlch = (NS.PlayerHasAlchemySkill and NS.PlayerHasAlchemySkill())
+        or (NS.IsAlchemyOpen and NS.IsAlchemyOpen()) or false
     local onCD, rem = NS.GetSharedTransmuteCooldown()
+    if not hasAlch then
+        onCD, rem = false, 0
+    end
+
+    local hasJC = (NS.PlayerHasJewelcraftingSkill and NS.PlayerHasJewelcraftingSkill())
+        or (NS.IsProfessionOpen and NS.IsProfessionOpen("Jewelcrafting"))
+        or (NS.HasJewelcraftingBeenOpened and NS.HasJewelcraftingBeenOpened())
+        or false
+
+    local ipRecipe = nil
+    for i = 1, #NS.TRANSMUTES do
+        if NS.TRANSMUTES[i].key == "icyprism" then
+            ipRecipe = NS.TRANSMUTES[i]
+            break
+        end
+    end
+    local ipOnCD, ipRem = false, 0
+    if hasJC and ipRecipe then
+        ipOnCD, ipRem = NS.GetRecipeCooldown(ipRecipe)
+    end
+
+    local alchIcon = "|TInterface\\Icons\\Trade_Alchemy:18:18:0:0|t"
+    local jcIcon = "|TInterface\\Icons\\INV_Misc_Gem_01:18:18:0:0|t"
+
     if cdLabel then
-        if onCD then
-            cdLabel:SetText("CD: " .. NS.FormatCooldown(rem))
-            cdLabel:SetTextColor(1.0, 0.25, 0.25)
+        if not hasAlch then
+            cdLabel:SetText(alchIcon .. " |cff70737aCD: N/A|r")
+        elseif onCD then
+            cdLabel:SetText(alchIcon .. " |cffe56666CD: " .. NS.FormatCooldown(rem) .. "|r")
         else
-            cdLabel:SetText("Transmute CD: Ready")
-            cdLabel:SetTextColor(0.12, 1.0, 0.0)
+            cdLabel:SetText(alchIcon .. " |cff6bd184CD: Ready|r")
         end
     end
 
-    local alchemyOpen = NS.IsAlchemyOpen and NS.IsAlchemyOpen()
+    if ipCdLabel then
+        if not hasJC then
+            ipCdLabel:SetText(jcIcon .. " |cff70737aCD: N/A|r")
+        elseif ipOnCD then
+            ipCdLabel:SetText(jcIcon .. " |cffe56666CD: " .. NS.FormatCooldown(ipRem) .. "|r")
+        else
+            ipCdLabel:SetText(jcIcon .. " |cff6bd184CD: Ready|r")
+        end
+    end
+
     for i = 1, #transmuteButtons do
         local b = transmuteButtons[i]
         local recipe = b.recipe
+        if recipe.resultItemID and GetItemInfo then
+            GetItemInfo(recipe.resultItemID)
+        end
+        b:SetIcon(ResolveRecipeIcon(recipe))
+
+        local recipeOnCD = NS.GetRecipeCooldown(recipe)
         local count = NS.GetTransmuteCraftableCount(recipe)
-        local countColor = count > 0 and "|cff1eff00" or "|cffff2020"
+        local canCraft = (not recipeOnCD) and count > 0
+
+        if not canCraft then
+            b._customFill = { 0.09, 0.10, 0.12, 0.85 }
+            b._customHoverFill = { 0.09, 0.10, 0.12, 0.85 }
+            b._customBorder = { 0.24, 0.26, 0.30, 0.65 }
+            b._gradFrom = nil
+            b._gradTo = nil
+        elseif recipe.category == "Gem" or recipe.category == "Jewelcrafting" then
+            b._customFill = recipe.btnFill or t.pillGem
+            b._customHoverFill = recipe.btnHover or t.btnNormalHi
+            b._customBorder = recipe.btnBorder or t.pillGemBdr
+            b._gradFrom = nil
+            b._gradTo = nil
+        else
+            b._customFill = { 0.08, 0.09, 0.11, 0.94 }
+            b._customBorder = recipe.btnBorder or t.pillEtBdr
+            b._gradFrom = recipe.gradFrom
+            b._gradTo = recipe.gradTo
+        end
+        b:RefreshTheme()
+
+        local countColor = canCraft and "|cff8cf0a4" or "|cff70737a"
         b:SetText(string.format("%s %s(%d)|r", recipe.shortLabel, countColor, count))
-        if (not onCD) and alchemyOpen and count > 0 then
+        if canCraft then
             b:Enable()
         else
             b:Disable()
@@ -35,123 +183,542 @@ local function RefreshTransmutes()
     end
 end
 
-local function RefreshRoster()
+local ToggleItemPickerMenu
+local RefreshAllBatchViews
+
+local function RefreshDispatchStep()
     if not mainFrame or not mainFrame:IsShown() then return end
-    local node = NS.GetRealmData()
+    local t = NS.GetActiveTheme()
     local settings = NS.GetSettings()
-    if alchOnlyBox then
-        alchOnlyBox:SetChecked(settings.alchemistsOnly and true or false)
+    local defaultItemID = settings.dispatchItemID or NS.SCARLET_RUBY_ID
+    local defaultStack = tonumber(settings.stackSize) or 5
+    local defaultCat = NS.GetCatalogEntry(defaultItemID)
+    local defaultQHex = NS.QUALITY_COLORS[defaultCat.quality or 1] or "FFFFFF"
+    local available = NS.GetItemBagCount(defaultItemID)
+
+    if itemSelectBtn then
+        itemSelectBtn:SetFlatBorderColor(t.accentColor[1], t.accentColor[2], t.accentColor[3], 0.90)
+    end
+    if itemSelectIcon then
+        local tex = GetItemIcon(defaultItemID) or defaultCat.icon or "Interface\Icons\INV_Misc_Gem_Ruby_02"
+        itemSelectIcon:SetTexture(tex)
+    end
+    if itemSelectNameFS then
+        itemSelectNameFS:SetText("|cff" .. defaultQHex .. defaultCat.name .. "|r")
+    end
+    if itemSelectCountFS then
+        local cntCol = available > 0 and "|cff6bd184" or "|cffe56666"
+        itemSelectCountFS:SetText(string.format("%s(%d in bags)|r", cntCol, available))
     end
 
-    local activeCount = 0
-    for i = 1, #node.roster do
-        if node.roster[i].enabled then
-            activeCount = activeCount + 1
-        end
-    end
+    local items = NS.GetAvailableDispatchItems()
+    local maxOffset = math.max(0, #items - DISPATCH_VISIBLE_ROWS)
+    if dispatchListOffset > maxOffset then dispatchListOffset = maxOffset end
+    if dispatchListOffset < 0 then dispatchListOffset = 0 end
 
-    for i = 1, #rosterRows do
-        local row = rosterRows[i]
-        local entry = node.roster[i]
-        if entry then
+    for i = 1, DISPATCH_VISIBLE_ROWS do
+        local row = dispatchListRows[i]
+        local item = items[i + dispatchListOffset]
+        if item then
             row:Show()
-            row.check:SetChecked(entry.enabled and true or false)
-            local charInfo = node.knownChars and node.knownChars[entry.name]
-            local classHex = (charInfo and charInfo.classFile and NS.CLASS_COLORS[charInfo.classFile]) or "E6CC80"
-            local nameColor = entry.enabled and ("|cff" .. classHex) or "|cff6e6e75"
-            row.nameFS:SetText(nameColor .. entry.name .. "|r")
+            local isSelected = (item.id == defaultItemID)
+            if isSelected then
+                NS.ApplyThemedSurface(row, "custom", t.btnPrimary, t.accentColor)
+            else
+                NS.ApplyThemedSurface(row, "row")
+            end
+            row.icon:SetTexture(item.icon or GetItemIcon(item.id) or "Interface\Icons\INV_Misc_QuestionMark")
+            local qHex = NS.QUALITY_COLORS[item.quality or 1] or "FFFFFF"
+            row.nameFS:SetText("|cff" .. qHex .. item.name .. "|r")
+            local cntCol = item.count > 0 and "|cff8cf0a4" or "|cff70737a"
+            row.cntFS:SetText(string.format("%s(%d)|r", cntCol, item.count))
 
-            local src = entry.source or "Manual"
-            local srcHex = NS.SOURCE_COLORS[src] or "9D9D9D"
-            row.srcFS:SetText("|cff" .. srcHex .. "[" .. src .. "]|r")
+            row:SetScript("OnClick", function()
+                NS.SelectDispatchItem(item.id)
+                RefreshAllBatchViews()
+            end)
+            row:SetScript("OnEnter", function(self)
+                local curT = NS.GetActiveTheme()
+                self:SetFlatBorderColor(curT.accentColor[1], curT.accentColor[2], curT.accentColor[3], 1.0)
+                if not isSelected then
+                    self:SetSurfaceFill(curT.btnNormalHi[1], curT.btnNormalHi[2], curT.btnNormalHi[3], 0.96)
+                end
+            end)
+            row:SetScript("OnLeave", function(self)
+                local curT = NS.GetActiveTheme()
+                if item.id == (NS.GetSettings().dispatchItemID or NS.SCARLET_RUBY_ID) then
+                    self:SetSurfaceFill(curT.btnPrimary[1], curT.btnPrimary[2], curT.btnPrimary[3], curT.btnPrimary[4] or 0.95)
+                    self:SetFlatBorderColor(curT.accentColor[1], curT.accentColor[2], curT.accentColor[3], 0.95)
+                else
+                    self:SetSurfaceFill(curT.rowColor[1], curT.rowColor[2], curT.rowColor[3], 0.85)
+                    self:SetFlatBorderColor(curT.subBorder[1], curT.subBorder[2], curT.subBorder[3], 0.70)
+                end
+            end)
         else
             row:Hide()
         end
     end
 
-    local stackSize = tonumber(settings.stackSize) or 5
     if stackValueText then
-        stackValueText:SetText(tostring(stackSize))
+        stackValueText:SetText(tostring(defaultStack))
     end
-    local needed = activeCount * stackSize
-    local available = NS.GetScarletRubyBagCount()
+end
 
-    if reqLabel then
-        reqLabel:SetText(string.format("Required: |cffffffff%d|r |cff9d9d9d(%d x %d)|r", needed, activeCount, stackSize))
+local function RefreshRosterStep()
+    if not mainFrame or not mainFrame:IsShown() then return end
+    local t = NS.GetActiveTheme()
+    local node = NS.GetRealmData()
+    local settings = NS.GetSettings()
+
+    local defaultItemID = settings.dispatchItemID or NS.SCARLET_RUBY_ID
+    local defaultStack = tonumber(settings.stackSize) or 5
+
+    local totalRoster = #node.roster
+    local maxOffset = math.max(0, totalRoster - ROSTER_VISIBLE_ROWS)
+    if rosterOffset > maxOffset then rosterOffset = maxOffset end
+    if rosterOffset < 0 then rosterOffset = 0 end
+
+    for i = 1, ROSTER_VISIBLE_ROWS do
+        local row = rosterRows[i]
+        local rosterIdx = i + rosterOffset
+        local entry = node.roster[rosterIdx]
+        if entry then
+            row:Show()
+            row.check:SetChecked(entry.enabled and true or false)
+            local charInfo = node.knownChars and node.knownChars[entry.name]
+            local classHex = (charInfo and charInfo.classFile and NS.CLASS_COLORS[charInfo.classFile]) or "D8DCE3"
+            local nameColor = entry.enabled and ("|cff" .. classHex) or "|cff646873"
+            row.nameFS:SetText(nameColor .. entry.name .. "|r")
+
+            -- Per-alt item & stack badge
+            local effItemID = entry.itemID or defaultItemID
+            local effStack = tonumber(entry.stackSize) or defaultStack
+            local effCat = NS.GetCatalogEntry(effItemID)
+            local effIcon = GetItemIcon(effItemID) or effCat.icon or "Interface\Icons\INV_Misc_Gem_Ruby_02"
+            local isCustom = (entry.itemID ~= nil or entry.stackSize ~= nil)
+
+            row.itemBtn.icon:SetTexture(effIcon)
+            if isCustom then
+                local qHex = NS.QUALITY_COLORS[effCat.quality or 1] or "FFFFFF"
+                row.itemBtn.text:SetText(string.format("|cff%s%s|r |cff8cf0a4x%d|r", qHex, effCat.name, effStack))
+                row.itemBtn:SetFlatBorderColor(t.accentColor[1], t.accentColor[2], t.accentColor[3], 0.85)
+            else
+                row.itemBtn.text:SetText(string.format("|cff8e939eDefault x%d|r", effStack))
+                row.itemBtn:SetFlatBorderColor(t.subBorder[1], t.subBorder[2], t.subBorder[3], 0.70)
+            end
+
+            row.itemBtn:SetScript("OnClick", function(self, mouseBtn)
+                if mouseBtn == "RightButton" then
+                    NS.SetAltDispatchItem(rosterIdx, nil, nil)
+                    RefreshAllBatchViews()
+                else
+                    ToggleItemPickerMenu(self, rosterIdx)
+                end
+            end)
+            row.itemBtn:SetScript("OnMouseWheel", function(self, delta)
+                local cur = tonumber(entry.stackSize) or defaultStack
+                local nxt = cur + delta
+                if nxt < 1 then nxt = 20 elseif nxt > 20 then nxt = 1 end
+                NS.SetAltStackSize(rosterIdx, nxt)
+                RefreshAllBatchViews()
+            end)
+            row.itemBtn:SetScript("OnEnter", function(self)
+                local curT = NS.GetActiveTheme()
+                self:SetFlatBorderColor(curT.accentColor[1], curT.accentColor[2], curT.accentColor[3], 1.0)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(entry.name .. " — Mail Assignment", 0.92, 0.84, 0.52)
+                GameTooltip:AddLine(string.format("Item: %s (x%d)", effCat.name, effStack), 0.85, 0.88, 0.92)
+                GameTooltip:AddLine("Left-click: choose custom item", 0.42, 0.85, 0.52)
+                GameTooltip:AddLine("Mouse wheel: adjust quantity (1-20)", 0.78, 0.80, 0.85)
+                if isCustom then
+                    GameTooltip:AddLine("Right-click: reset to Default", 0.90, 0.55, 0.45)
+                end
+                GameTooltip:Show()
+            end)
+            row.itemBtn:SetScript("OnLeave", function(self)
+                GameTooltip:Hide()
+                RefreshRosterStep()
+            end)
+
+            local cdInfo = NS.GetCharacterCooldowns and NS.GetCharacterCooldowns(entry.name)
+            local cdParts = {}
+            if cdInfo and cdInfo.hasAlchemy then
+                local txTag = cdInfo.transmuteOnCD and ("|cffe56666T:" .. NS.FormatCooldown(cdInfo.transmuteRem) .. "|r") or "|cff6bd184T:Rdy|r"
+                table.insert(cdParts, txTag)
+            end
+            if cdInfo and cdInfo.hasJewelcrafting then
+                local ipTag = cdInfo.icyPrismOnCD and ("|cffe56666I:" .. NS.FormatCooldown(cdInfo.icyPrismRem) .. "|r") or "|cff6bd184I:Rdy|r"
+                table.insert(cdParts, ipTag)
+            end
+            row.cdFS:SetText(table.concat(cdParts, " "))
+
+            row:EnableMouse(true)
+            row:SetScript("OnEnter", function(self)
+                local curT = NS.GetActiveTheme()
+                self:SetSurfaceFill(curT.btnNormalHi[1], curT.btnNormalHi[2], curT.btnNormalHi[3], 0.96)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                local src = entry.source or "Manual"
+                GameTooltip:AddLine(entry.name .. "  [" .. src .. "]", 0.92, 0.84, 0.52)
+                local info = NS.GetCharacterCooldowns and NS.GetCharacterCooldowns(entry.name)
+                if info and info.hasData then
+                    if info.transmuteOnCD then
+                        GameTooltip:AddLine("Transmute CD: " .. NS.FormatCooldown(info.transmuteRem) .. " remaining", 0.90, 0.40, 0.40)
+                    else
+                        GameTooltip:AddLine("Transmute CD: Ready", 0.42, 0.85, 0.52)
+                    end
+                    if info.icyPrismOnCD then
+                        GameTooltip:AddLine("Icy Prism CD: " .. NS.FormatCooldown(info.icyPrismRem) .. " remaining", 0.90, 0.40, 0.40)
+                    else
+                        GameTooltip:AddLine("Icy Prism CD: Ready", 0.42, 0.85, 0.52)
+                    end
+                else
+                    GameTooltip:AddLine("Cooldowns: Log onto this character to sync", 0.65, 0.68, 0.74)
+                end
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave", function(self)
+                GameTooltip:Hide()
+                local curT = NS.GetActiveTheme()
+                self:SetSurfaceFill(curT.rowColor[1], curT.rowColor[2], curT.rowColor[3], 0.85)
+            end)
+
+            row.check:SetScript("OnClick", function(self)
+                NS.ToggleAltEnabled(rosterIdx, self:GetChecked() and true or false)
+                RefreshAllBatchViews()
+            end)
+            row.delBtn:SetScript("OnClick", function()
+                NS.RemoveAltFromRoster(rosterIdx)
+                RefreshAllBatchViews()
+            end)
+            row.downBtn:SetScript("OnClick", function()
+                NS.MoveAlt(rosterIdx, 1)
+                RefreshAllBatchViews()
+            end)
+            row.upBtn:SetScript("OnClick", function()
+                NS.MoveAlt(rosterIdx, -1)
+                RefreshAllBatchViews()
+            end)
+        else
+            row:Hide()
+        end
     end
-    if stockLabel then
-        local okStock = available >= needed and activeCount > 0
-        local col = okStock and "|cff1eff00" or "|cffff2020"
-        stockLabel:SetText(string.format("In Bags: %s%d|r", col, available))
+
+    if rosterBoxScrollLabel then
+        if totalRoster > ROSTER_VISIBLE_ROWS then
+            rosterBoxScrollLabel:SetText(string.format("|cff8e939e%d-%d/%d (Scroll)|r", rosterOffset + 1, math.min(totalRoster, rosterOffset + ROSTER_VISIBLE_ROWS), totalRoster))
+        else
+            rosterBoxScrollLabel:SetText(string.format("|cff8e939e(%d alts)|r", totalRoster))
+        end
     end
+
+    if selectAllCheck then
+        local hasAlts = totalRoster > 0
+        selectAllCheck:SetChecked(hasAlts and NS.AreAllAltsEnabled and NS.AreAllAltsEnabled() or false)
+        if hasAlts then
+            selectAllCheck:Enable()
+            if selectAllCheck.label then
+                selectAllCheck.label:SetText("|cffb4b8c2All|r")
+            end
+        else
+            selectAllCheck:Disable()
+            if selectAllCheck.label then
+                selectAllCheck.label:SetText("|cff646873All|r")
+            end
+        end
+    end
+
+    if clearOverridesBtn then
+        if NS.HasAnyAltOverrides() then
+            clearOverridesBtn:Show()
+        else
+            clearOverridesBtn:Hide()
+        end
+    end
+end
+
+local function RefreshQueueReportStep()
+    if not mainFrame or not mainFrame:IsShown() then return end
+    local t = NS.GetActiveTheme()
+    local report = NS.GetMailQueueReportData and NS.GetMailQueueReportData()
+    if not report then return end
 
     local mState = NS.GetMailerState()
+    if addSelectedQueueBtn then
+        local selectedCount = #(NS.GetActiveAlts and NS.GetActiveAlts() or {})
+        addSelectedQueueBtn:SetText(string.format("+ Queue (%d)", selectedCount))
+        if mState.mode == "IDLE" and selectedCount > 0 then
+            addSelectedQueueBtn:Enable()
+        else
+            addSelectedQueueBtn:Disable()
+        end
+    end
+
+    if clearQueueBtn then
+        if mState.mode == "IDLE" and (report.queuedCount or 0) > 0 then
+            clearQueueBtn:Enable()
+        else
+            clearQueueBtn:Disable()
+        end
+    end
+
+    if queueDetailsBtn then
+        if NS.IsQueuePopoutShown and NS.IsQueuePopoutShown() then
+            queueDetailsBtn._customFill = t.btnPrimary
+            queueDetailsBtn._customBorder = t.accentColor
+            queueDetailsBtn:SetText("Hide")
+        else
+            queueDetailsBtn._customFill = nil
+            queueDetailsBtn._customBorder = t.accentColor
+            queueDetailsBtn:SetText("Details >")
+        end
+        queueDetailsBtn:RefreshTheme()
+    end
+
+    if qRecipientsValFS then
+        qRecipientsValFS:SetText(string.format("|cffe6e8ed%d alt%s|r", report.queuedCount, report.queuedCount == 1 and "" or "s"))
+    end
+
+    if qItemsValFS then
+        if #report.breakdown == 0 then
+            qItemsValFS:SetText("|cff8e939eNone selected|r")
+        else
+            local lines = {}
+            local maxLines = math.min(#report.breakdown, 4)
+            for i = 1, maxLines do
+                local b = report.breakdown[i]
+                local qHex = NS.QUALITY_COLORS[b.quality or 1] or "FFFFFF"
+                table.insert(lines, string.format("|cffe6e8ed%dx|r |cff%s%s|r", b.needed, qHex, b.name))
+            end
+            if #report.breakdown > maxLines then
+                table.insert(lines, string.format("|cff8e939e+%d more item(s)...|r", #report.breakdown - maxLines))
+            end
+            qItemsValFS:SetText(table.concat(lines, "\n"))
+        end
+    end
+
+    if qStockValFS then
+        if report.queuedCount == 0 then
+            qStockValFS:SetText("|cff8e939e—|r")
+        elseif report.allStockOk then
+            qStockValFS:SetText(string.format("|cff6bd184%d / %d (OK)|r", report.totalAvailable, report.totalNeeded))
+        else
+            qStockValFS:SetText(string.format("|cffe56666%d / %d (Short)|r", report.totalAvailable, report.totalNeeded))
+        end
+    end
+
+    if qStatusValFS then
+        if mState.mode == "IDLE" then
+            local canStart, reason = NS.CanStartBatch()
+            if canStart then
+                qStatusValFS:SetText("|cff6bd184Ready to dispatch|r")
+            else
+                qStatusValFS:SetText("|cffd9ba66" .. reason .. "|r")
+            end
+        elseif mState.mode == "PAUSED" then
+            qStatusValFS:SetText("|cffe56666" .. mState.statusText .. "|r")
+        else
+            qStatusValFS:SetText("|cffd9ba66" .. mState.statusText .. "|r")
+        end
+    end
+
     if mState.mode == "IDLE" then
         local canStart, reason = NS.CanStartBatch()
+        sendBtn:Show()
         if canStart then
             sendBtn:Enable()
-            sendBtn:SetText("Send It!")
+            sendBtn:SetText(string.format("SEND IT! (%d Alt%s)", report.queuedCount, report.queuedCount == 1 and "" or "s"))
         else
             sendBtn:Disable()
             sendBtn:SetText(reason)
         end
         retryBtn:Hide()
         skipBtn:Hide()
-        if statusLabel then
-            statusLabel:SetText("Status: " .. mState.statusText)
-        end
     elseif mState.mode == "PAUSED" then
         sendBtn:Hide()
         retryBtn:Show()
         skipBtn:Show()
-        if statusLabel then
-            statusLabel:SetText("|cffff3b3b" .. mState.statusText .. "|r")
-        end
     else
         sendBtn:Show()
         sendBtn:Enable()
-        sendBtn:SetText("Pause")
+        sendBtn:SetText("Pause Dispatch")
         retryBtn:Hide()
         skipBtn:Hide()
-        if statusLabel then
-            statusLabel:SetText("|cffffd100" .. mState.statusText .. "|r")
-        end
     end
 
-    if queueLabel then
-        local totalQ = #(mState.queue or {})
-        if totalQ > 0 then
-            queueLabel:SetText(string.format("Queue: %d / %d sent", mState.totalSent or 0, totalQ))
+    if qFooterFS then
+        if report.isRunning then
+            qFooterFS:SetText(string.format("|cff8e939eSent:|r %d/%d  |cff8e939e| Queued:|r %d", mState.totalSent or 0, #(mState.queue or {}), report.totalNeeded))
         else
-            queueLabel:SetText(string.format("Active Alts: %d", activeCount))
+            qFooterFS:SetText(string.format("|cff8e939eAlts:|r %d  |cff8e939e| Queued:|r %d items", report.queuedCount, report.totalNeeded))
         end
     end
 end
 
+RefreshAllBatchViews = function()
+    RefreshDispatchStep()
+    RefreshRosterStep()
+    RefreshQueueReportStep()
+    if NS.RefreshQueuePopout then
+        NS.RefreshQueuePopout()
+    end
+end
+
+local function RenderItemPickerRows()
+    if not itemPickerMenu then return end
+    local items = itemPickerMenu._items or {}
+    local maxVisible = 14
+    local visibleCount = math.min(#items, maxVisible)
+    local maxOffset = math.max(0, #items - visibleCount)
+    if itemPickerOffset > maxOffset then itemPickerOffset = maxOffset end
+    if itemPickerOffset < 0 then itemPickerOffset = 0 end
+
+    for i = 1, #itemPickerRows do
+        local row = itemPickerRows[i]
+        local item = items[i + itemPickerOffset]
+        if item and i <= visibleCount then
+            NS.ApplyThemedSurface(row, "row")
+            row.icon:SetDesaturated(false)
+            row.icon:SetAlpha(1.0)
+            if item.isResetDefault then
+                row.icon:SetTexture("Interface\Icons\INV_Misc_QuestionMark")
+                row.nameFS:SetText("|cffd9ba66Use Default Dispatch Item|r")
+                row.cntFS:SetText("")
+                row:SetScript("OnClick", function()
+                    if itemPickerTargetAltIndex then
+                        NS.SetAltDispatchItem(itemPickerTargetAltIndex, nil, nil)
+                    end
+                    itemPickerMenu:Hide()
+                    RefreshAllBatchViews()
+                end)
+            else
+                local qHex = NS.QUALITY_COLORS[item.quality or 1] or "FFFFFF"
+                row.icon:SetTexture(item.icon or GetItemIcon(item.id) or "Interface\Icons\INV_Misc_QuestionMark")
+                row.nameFS:SetText("|cff" .. qHex .. item.name .. "|r")
+                local cntCol = item.count > 0 and "|cff6bd184" or "|cffd96b6b"
+                row.cntFS:SetText(cntCol .. tostring(item.count) .. "|r")
+                row:SetScript("OnClick", function()
+                    if itemPickerTargetAltIndex then
+                        NS.SetAltDispatchItem(itemPickerTargetAltIndex, item.id)
+                    else
+                        NS.SelectDispatchItem(item.id)
+                    end
+                    itemPickerMenu:Hide()
+                    RefreshAllBatchViews()
+                end)
+            end
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+
+    if itemPickerMenu.scrollHint then
+        if #items > visibleCount then
+            itemPickerMenu.scrollHint:SetText(string.format("|cff8e939eScroll (%d-%d of %d)|r", itemPickerOffset + 1, itemPickerOffset + visibleCount, #items))
+            itemPickerMenu.scrollHint:Show()
+        else
+            itemPickerMenu.scrollHint:Hide()
+        end
+    end
+end
+
+ToggleItemPickerMenu = function(anchor, altIndex)
+    local t = NS.GetActiveTheme()
+    if not itemPickerMenu then
+        local menu = CreateFrame("Frame", nil, mainFrame)
+        menu:SetFrameStrata("FULLSCREEN_DIALOG")
+        menu:EnableMouseWheel(true)
+        menu:SetScript("OnMouseWheel", function(self, delta)
+            itemPickerOffset = itemPickerOffset - delta
+            RenderItemPickerRows()
+        end)
+        local hint = menu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        hint:SetPoint("BOTTOM", 0, 4)
+        menu.scrollHint = hint
+        itemPickerMenu = menu
+    end
+
+    NS.ApplyThemedSurface(itemPickerMenu, "window", t.bgColor, t.accentColor)
+
+    if itemPickerMenu:IsShown() and itemPickerTargetAltIndex == altIndex then
+        itemPickerMenu:Hide()
+        return
+    end
+
+    itemPickerTargetAltIndex = altIndex
+    local items = NS.GetAvailableDispatchItems()
+    if altIndex then
+        table.insert(items, 1, { isResetDefault = true })
+    end
+    itemPickerMenu._items = items
+    itemPickerOffset = 0
+
+    local visibleCount = math.min(#items, 14)
+    local rowH = 22
+    local footerH = (#items > 14) and 18 or 4
+    local height = math.max(30, (visibleCount * rowH) + 4 + footerH)
+    itemPickerMenu:SetSize(288, height)
+    itemPickerMenu:ClearAllPoints()
+    itemPickerMenu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+
+    for i = 1, math.max(#itemPickerRows, visibleCount) do
+        local row = itemPickerRows[i]
+        if not row then
+            row = CreateFrame("Button", nil, itemPickerMenu)
+            row:SetSize(280, rowH)
+            row:SetPoint("TOPLEFT", 4, -4 - ((i - 1) * rowH))
+
+            row.icon = row:CreateTexture(nil, "ARTWORK")
+            row.icon:SetSize(15, 15)
+            row.icon:SetPoint("LEFT", 6, 0)
+            row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+            row.nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            row.nameFS:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+            row.nameFS:SetWidth(205)
+            row.nameFS:SetJustifyH("LEFT")
+
+            row.cntFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            row.cntFS:SetPoint("RIGHT", -8, 0)
+
+            row:SetScript("OnEnter", function(self)
+                local curT = NS.GetActiveTheme()
+                self:SetSurfaceFill(curT.btnNormalHi[1], curT.btnNormalHi[2], curT.btnNormalHi[3], 0.96)
+                self:SetFlatBorderColor(curT.accentColor[1], curT.accentColor[2], curT.accentColor[3], 0.85)
+            end)
+            row:SetScript("OnLeave", function(self)
+                local curT = NS.GetActiveTheme()
+                self:SetSurfaceFill(curT.rowColor[1], curT.rowColor[2], curT.rowColor[3], 0.85)
+                self:SetFlatBorderColor(curT.subBorder[1], curT.subBorder[2], curT.subBorder[3], 0.6)
+            end)
+            itemPickerRows[i] = row
+        end
+    end
+
+    RenderItemPickerRows()
+    itemPickerMenu:Show()
+end
+
 local function SelectTab(tabKey)
+    currentTabKey = tabKey or "batch"
+    if itemPickerMenu then
+        itemPickerMenu:Hide()
+    end
     for k, panel in pairs(tabPanels) do
-        if k == tabKey then
+        if k == currentTabKey then
             panel:Show()
         else
             panel:Hide()
         end
     end
-    for k, btn in pairs(tabButtons) do
-        if k == tabKey then
-            btn:SetBackdropBorderColor(1.0, 0.82, 0.0, 1)
-            btn.label:SetTextColor(1.0, 0.82, 0.0)
-        else
-            btn:SetBackdropBorderColor(0.35, 0.29, 0.17, 1)
-            btn.label:SetTextColor(0.62, 0.62, 0.62)
-        end
-    end
-    if tabKey == "log" and NS.RefreshHistoryTab then
+    UpdateTabStyles()
+    if currentTabKey == "log" and NS.RefreshHistoryTab then
         NS.RefreshHistoryTab()
-    elseif tabKey == "settings" and NS.RefreshSettingsTab then
+    elseif currentTabKey == "settings" and NS.RefreshSettingsTab then
         NS.RefreshSettingsTab()
     else
         RefreshTransmutes()
-        RefreshRoster()
+        RefreshAllBatchViews()
     end
 end
 
@@ -167,16 +734,39 @@ local function ApplyWindowPosition()
     end
 end
 
+local function CreateStepHeader(parent, stepNum, titleText, subtitleText)
+    local t = NS.GetActiveTheme()
+    local badge = CreateFrame("Frame", nil, parent)
+    badge:SetSize(20, 20)
+    badge:SetPoint("TOPLEFT", 10, -10)
+    NS.ApplyThemedSurface(badge, "custom", t.btnPrimary, t.accentColor)
+
+    local numFS = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    numFS:SetPoint("CENTER", 0, 0)
+    numFS:SetText("|cff" .. t.headerGold .. tostring(stepNum) .. "|r")
+    badge.numFS = numFS
+    table.insert(stepBadges, badge)
+
+    local hTitle = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    hTitle:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, 1)
+    hTitle:SetText("|cff" .. t.headerGold .. titleText .. "|r")
+
+    local hSub = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    hSub:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, -11)
+    hSub:SetText("|cff8e939e" .. subtitleText .. "|r")
+end
+
 local function BuildMainFrame()
     if mainFrame then return mainFrame end
 
+    local t = NS.GetActiveTheme()
     local f = CreateFrame("Frame", "AlchemistsAnonymousMainFrame", UIParent)
-    f:SetSize(740, 430)
+    f:SetSize(880, 484)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:SetClampedToScreen(true)
     f:SetFrameStrata("DIALOG")
-    NS.ApplyDarkFrameStyle(f, { 0.43, 0.36, 0.23 }, 0.97)
+    NS.ApplyThemedSurface(f, "window")
     f:Hide()
 
     f:SetScript("OnMouseDown", function(self, button)
@@ -192,311 +782,601 @@ local function BuildMainFrame()
             s.windowPos = { point = point, relativePoint = relPoint, x = xOfs, y = yOfs }
         end
     end)
+    f:SetScript("OnHide", function()
+        if NS.SetQueuePopoutShown then
+            NS.SetQueuePopoutShown(false)
+        end
+    end)
 
     -- Header Bar
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -13)
-    title:SetText("|cffffd100AlchemistsAnonymous|r |cff9d9d9dv" .. NS.version .. "|r")
+    title:SetPoint("TOPLEFT", 18, -14)
+    title:SetText("|cff" .. t.headerGold .. "AlchemistsAnonymous|r |cff8e939ev" .. NS.version .. "|r")
+    f.titleFS = title
 
-    local closeBtn = NS.CreateWoWButton(f, 22, 22, "x", true)
-    closeBtn:SetPoint("TOPRIGHT", -12, -11)
+    local closeBtn = NS.CreateWoWButton(f, 22, 22, "x", false)
+    closeBtn:SetPoint("TOPRIGHT", -14, -12)
+    closeBtn._customFill = { 0, 0, 0, 0 }
+    closeBtn._customBorder = { 0, 0, 0, 0 }
+    closeBtn:RefreshTheme()
     closeBtn:SetScript("OnClick", function() f:Hide() end)
 
-    local btnBatch = NS.CreateWoWButton(f, 130, 22, "Batch & Transmute", false)
-    btnBatch:SetPoint("RIGHT", closeBtn, "LEFT", -8, 0)
-    btnBatch:SetScript("OnClick", function() SelectTab("batch") end)
-    tabButtons.batch = btnBatch
-
-    local btnLog = NS.CreateWoWButton(f, 92, 22, "History Log", false)
-    btnLog:SetPoint("RIGHT", btnBatch, "LEFT", -6, 0)
-    btnLog:SetScript("OnClick", function() SelectTab("log") end)
-    tabButtons.log = btnLog
-
-    local btnSettings = NS.CreateWoWButton(f, 80, 22, "Settings", false)
-    btnSettings:SetPoint("RIGHT", btnLog, "LEFT", -6, 0)
+    local btnSettings = NS.CreateWoWButton(f, 76, 22, "Settings", false)
+    btnSettings:SetPoint("RIGHT", closeBtn, "LEFT", -8, 0)
     btnSettings:SetScript("OnClick", function() SelectTab("settings") end)
     tabButtons.settings = btnSettings
 
-    local divider = f:CreateTexture(nil, "ARTWORK")
-    divider:SetTexture("Interface\Buttons\WHITE8x8")
-    divider:SetVertexColor(0.35, 0.29, 0.17, 1)
-    divider:SetSize(708, 1)
-    divider:SetPoint("TOPLEFT", 16, -40)
+    local btnLog = NS.CreateWoWButton(f, 94, 22, "History Log", false)
+    btnLog:SetPoint("RIGHT", btnSettings, "LEFT", -6, 0)
+    btnLog:SetScript("OnClick", function() SelectTab("log") end)
+    tabButtons.log = btnLog
+
+    local btnBatch = NS.CreateWoWButton(f, 136, 22, "Batch & Transmute", false)
+    btnBatch:SetPoint("RIGHT", btnLog, "LEFT", -6, 0)
+    btnBatch:SetScript("OnClick", function() SelectTab("batch") end)
+    tabButtons.batch = btnBatch
+
+    local btnQuickTx = NS.CreateWoWButton(f, 108, 22, "Quick Transmute", false)
+    btnQuickTx:SetPoint("RIGHT", btnBatch, "LEFT", -10, 0)
+    btnQuickTx:SetScript("OnClick", function()
+        if NS.ToggleQuickTransmute then
+            NS.ToggleQuickTransmute()
+        end
+    end)
+
+    activeTabUnderline = f:CreateTexture(nil, "OVERLAY")
+    activeTabUnderline:SetHeight(2)
+
+    headerDivider = f:CreateTexture(nil, "ARTWORK")
+    headerDivider:SetTexture(t.borderColor[1], t.borderColor[2], t.borderColor[3], 0.9)
+    headerDivider:SetSize(848, 1)
+    headerDivider:SetPoint("TOPLEFT", 16, -41)
 
     -- ================= TAB 1: BATCH & TRANSMUTE =================
     local batchPanel = CreateFrame("Frame", nil, f)
-    batchPanel:SetPoint("TOPLEFT", 14, -46)
-    batchPanel:SetPoint("BOTTOMRIGHT", -14, 14)
+    batchPanel:SetPoint("TOPLEFT", 16, -48)
+    batchPanel:SetPoint("BOTTOMRIGHT", -16, 16)
     tabPanels.batch = batchPanel
 
-    -- Quick Transmutes Box
+    -- Top Card: Quick Transmutes & Cooldowns
     local txBox = CreateFrame("Frame", nil, batchPanel)
-    txBox:SetSize(712, 114)
+    txBox:SetSize(848, 142)
     txBox:SetPoint("TOPLEFT", 0, 0)
-    NS.ApplyDarkFrameStyle(txBox, { 0.25, 0.25, 0.28 }, 0.95)
+    NS.ApplyThemedSurface(txBox, "panel")
 
     local txTitle = txBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    txTitle:SetPoint("TOPLEFT", 10, -8)
-    txTitle:SetText("|cffffd100QUICK TRANSMUTES|r")
+    txTitle:SetPoint("TOPLEFT", 12, -10)
+    txTitle:SetText("|cff" .. t.headerGold .. "QUICK TRANSMUTES & COOLDOWNS|r")
 
-    cdLabel = txBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    cdLabel:SetPoint("TOPRIGHT", -10, -8)
-    cdLabel:SetText("Transmute CD: Ready")
+    ipCdLabel = CreateFrame("Button", nil, txBox)
+    ipCdLabel:SetSize(96, 16)
+    ipCdLabel:SetPoint("TOPRIGHT", -12, -8)
+    ipCdLabel:EnableMouse(true)
+    ipCdLabel.text = ipCdLabel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    ipCdLabel.text:SetPoint("RIGHT", 0, 0)
+    ipCdLabel.text:SetJustifyH("RIGHT")
+    ipCdLabel:SetScript("OnEnter", function(self)
+        local acctCD = NS.GetAccountCooldownSummary and NS.GetAccountCooldownSummary()
+        AddAccountCooldownTooltip(self, "Jewelcrafters — Icy Prism", acctCD and acctCD.ipAlts, "No tracked Jewelcrafters on this account yet.")
+    end)
+    ipCdLabel:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    function ipCdLabel:SetText(txt) self.text:SetText(txt) end
+
+    cdLabel = CreateFrame("Button", nil, txBox)
+    cdLabel:SetSize(104, 16)
+    cdLabel:SetPoint("RIGHT", ipCdLabel, "LEFT", -10, 0)
+    cdLabel:EnableMouse(true)
+    cdLabel.text = cdLabel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    cdLabel.text:SetPoint("RIGHT", 0, 0)
+    cdLabel.text:SetJustifyH("RIGHT")
+    cdLabel:SetScript("OnEnter", function(self)
+        local acctCD = NS.GetAccountCooldownSummary and NS.GetAccountCooldownSummary()
+        AddAccountCooldownTooltip(self, "Alchemists — Transmutes", acctCD and acctCD.txAlts, "No tracked Alchemists on this account yet.")
+    end)
+    cdLabel:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    function cdLabel:SetText(txt) self.text:SetText(txt) end
 
     local gemLbl = txBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    gemLbl:SetPoint("TOPLEFT", 10, -32)
-    gemLbl:SetText("|cffe6cc80Gems:|r")
+    gemLbl:SetPoint("TOPLEFT", 12, -35)
+    gemLbl:SetText("|cff8e939eGems:|r")
 
     local etLbl = txBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    etLbl:SetPoint("TOPLEFT", 10, -72)
-    etLbl:SetText("|cffe6cc80Eternals:|r")
+    etLbl:SetPoint("TOPLEFT", 12, -107)
+    etLbl:SetText("|cff8e939eEternals:|r")
 
-    local gemX = 66
-    local etX = 66
+    local gemIdx = 0
+    local etX = 68
     for i = 1, #NS.TRANSMUTES do
         local recipe = NS.TRANSMUTES[i]
+        local prof = recipe.profession or "Alchemy"
         if recipe.category == "Gem" then
-            local btn = NS.CreateWoWButton(txBox, 104, 26, recipe.shortLabel, false)
-            btn:SetPoint("TOPLEFT", gemX, -26)
-            btn:SetBackdropBorderColor(0.64, 0.21, 0.93, 1)
+            gemIdx = gemIdx + 1
+            local col = (gemIdx - 1) % 3
+            local row = math.floor((gemIdx - 1) / 3)
+            local btnW = 254
+            local btnX = 60 + (col * (btnW + 8))
+            local btnY = -29 - (row * 32)
+
+            local btn = NS.CreateWoWButton(txBox, btnW, 26, recipe.shortLabel, false)
+            btn:SetPoint("TOPLEFT", btnX, btnY)
             btn.recipe = recipe
             btn:SetScript("OnClick", function(self)
                 NS.TriggerTransmute(self.recipe)
                 RefreshTransmutes()
-                RefreshRoster()
+                RefreshAllBatchViews()
             end)
             btn:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                GameTooltip:AddLine(self.recipe.spellName, 1, 0.82, 0)
-                GameTooltip:AddLine("Click to transmute 1 (Alchemy window open)", 0.85, 0.85, 0.85)
+                GameTooltip:AddLine(self.recipe.spellName, 0.92, 0.84, 0.52)
+                if NS.IsProfessionOpen and NS.IsProfessionOpen(prof) then
+                    GameTooltip:AddLine("Click to craft 1", 0.42, 0.85, 0.52)
+                else
+                    GameTooltip:AddLine("Click to open " .. prof .. " and craft 1", 0.78, 0.80, 0.85)
+                end
                 GameTooltip:Show()
             end)
             btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
             table.insert(transmuteButtons, btn)
-            gemX = gemX + 107
+        elseif recipe.category == "Eternal" then
+            local btn = NS.CreateWoWButton(txBox, 186, 26, recipe.shortLabel, false)
+            btn:SetPoint("TOPLEFT", etX, -101)
+            btn.recipe = recipe
+            btn:SetScript("OnClick", function(self)
+                NS.TriggerTransmute(self.recipe)
+                RefreshTransmutes()
+                RefreshAllBatchViews()
+            end)
+            btn:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(self.recipe.spellName, 0.92, 0.84, 0.52)
+                if NS.IsProfessionOpen and NS.IsProfessionOpen(prof) then
+                    GameTooltip:AddLine("Click to craft 1", 0.42, 0.85, 0.52)
+                else
+                    GameTooltip:AddLine("Click to open " .. prof .. " and craft 1", 0.78, 0.80, 0.85)
+                end
+                GameTooltip:Show()
+            end)
+            btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            table.insert(transmuteButtons, btn)
+            etX = etX + 196
         else
-            local btn = NS.CreateWoWButton(txBox, 150, 26, recipe.shortLabel, false)
-            btn:SetPoint("TOPLEFT", etX, -66)
-            btn:SetBackdropBorderColor(0.12, 1.0, 0.0, 1)
+            local jcLbl = txBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            jcLbl:SetPoint("TOPLEFT", etX + 14, -107)
+            jcLbl:SetText("|cff8e939eJC:|r")
+
+            local btn = NS.CreateWoWButton(txBox, 176, 26, recipe.shortLabel, false)
+            btn:SetPoint("TOPLEFT", etX + 42, -101)
             btn.recipe = recipe
             btn:SetScript("OnClick", function(self)
                 NS.TriggerTransmute(self.recipe)
                 RefreshTransmutes()
-                RefreshRoster()
+                RefreshAllBatchViews()
             end)
             btn:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                GameTooltip:AddLine(self.recipe.spellName, 1, 0.82, 0)
-                GameTooltip:AddLine("Click to transmute 1 (Alchemy window open)", 0.85, 0.85, 0.85)
+                GameTooltip:AddLine(self.recipe.spellName, 0.92, 0.84, 0.52)
+                if NS.IsProfessionOpen and NS.IsProfessionOpen(prof) then
+                    GameTooltip:AddLine("Click to craft 1", 0.42, 0.85, 0.52)
+                else
+                    GameTooltip:AddLine("Click to open " .. prof .. " and craft 1", 0.78, 0.80, 0.85)
+                end
                 GameTooltip:Show()
             end)
             btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
             table.insert(transmuteButtons, btn)
-            etX = etX + 155
+            etX = etX + 226
         end
     end
 
-    -- Bottom Left: Alt Roster Box
-    local rosterBox = CreateFrame("Frame", nil, batchPanel)
-    rosterBox:SetSize(392, 246)
-    rosterBox:SetPoint("TOPLEFT", 0, -122)
-    NS.ApplyDarkFrameStyle(rosterBox, { 0.25, 0.25, 0.28 }, 0.95)
+    -- ================= STEP 1: DISPATCH ITEM (LEFT COLUMN) =================
+    local step1Box = CreateFrame("Frame", nil, batchPanel)
+    step1Box:SetSize(236, 270)
+    step1Box:SetPoint("TOPLEFT", 0, -150)
+    NS.ApplyThemedSurface(step1Box, "panel")
+    CreateStepHeader(step1Box, 1, "STEP 1: DISPATCH ITEM", "SELECT ITEM & DEFAULT STACK")
 
-    local rTitle = rosterBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    rTitle:SetPoint("TOPLEFT", 10, -10)
-    rTitle:SetText("|cffffd100ALT ROSTER|r")
+    itemSelectBtn = CreateFrame("Button", nil, step1Box)
+    itemSelectBtn:SetSize(216, 24)
+    itemSelectBtn:SetPoint("TOPLEFT", 10, -38)
+    NS.ApplyThemedSurface(itemSelectBtn, "input")
 
-    alchOnlyBox = NS.CreateDarkCheckbox(rosterBox, "Alchemists only", function(checked)
-        NS.GetSettings().alchemistsOnly = checked
+    itemSelectIcon = itemSelectBtn:CreateTexture(nil, "ARTWORK")
+    itemSelectIcon:SetSize(15, 15)
+    itemSelectIcon:SetPoint("LEFT", 6, 0)
+    itemSelectIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    itemSelectIcon:SetTexture("Interface\Icons\INV_Misc_Gem_Ruby_02")
+
+    itemSelectNameFS = itemSelectBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    itemSelectNameFS:SetPoint("LEFT", itemSelectIcon, "RIGHT", 5, 0)
+    itemSelectNameFS:SetWidth(116)
+    itemSelectNameFS:SetJustifyH("LEFT")
+
+    itemSelectCountFS = itemSelectBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    itemSelectCountFS:SetPoint("RIGHT", -6, 0)
+
+    itemSelectBtn:SetScript("OnClick", function(self)
+        ToggleItemPickerMenu(self, nil)
     end)
-    alchOnlyBox:SetPoint("TOPRIGHT", -105, -8)
-
-    local btnImpAcct = NS.CreateWoWButton(rosterBox, 92, 20, "Import Acct", true)
-    btnImpAcct:SetPoint("TOPLEFT", 10, -28)
-    btnImpAcct:SetScript("OnClick", function()
-        local s = NS.GetSettings()
-        local added, skipped = NS.ImportCurrentAccount(s.alchemistsOnly)
-        NS.Print(string.format("Imported %d same-account alt(s) (%d skipped).", added, skipped))
-        RefreshRoster()
+    itemSelectBtn:SetScript("OnMouseWheel", function(self, delta)
+        NS.CycleDispatchItem(-delta)
+        RefreshAllBatchViews()
     end)
+    itemSelectBtn:EnableMouseWheel(true)
 
-    local btnImpStr = NS.CreateWoWButton(rosterBox, 96, 20, "Import String", true)
-    btnImpStr:SetPoint("LEFT", btnImpAcct, "RIGHT", 6, 0)
-    btnImpStr:SetScript("OnClick", function() NS.FireCallback("OPEN_POPUP", "import") end)
+    local listContainer = CreateFrame("Frame", nil, step1Box)
+    listContainer:SetSize(216, 158)
+    listContainer:SetPoint("TOPLEFT", 10, -66)
+    listContainer:EnableMouseWheel(true)
+    listContainer:SetScript("OnMouseWheel", function(self, delta)
+        dispatchListOffset = dispatchListOffset - delta
+        RefreshDispatchStep()
+    end)
+    NS.ApplyThemedSurface(listContainer, "input")
 
-    local btnExpStr = NS.CreateWoWButton(rosterBox, 86, 20, "Export Alts", false)
-    btnExpStr:SetPoint("LEFT", btnImpStr, "RIGHT", 6, 0)
-    btnExpStr:SetScript("OnClick", function() NS.FireCallback("OPEN_POPUP", "export") end)
+    for i = 1, DISPATCH_VISIBLE_ROWS do
+        local row = CreateFrame("Button", nil, listContainer)
+        row:SetSize(208, 24)
+        row:SetPoint("TOPLEFT", 4, -4 - ((i - 1) * 25))
+        NS.ApplyThemedSurface(row, "row")
 
-    -- Roster Rows (up to 5 visible compact rows)
-    for i = 1, 5 do
-        local row = CreateFrame("Frame", nil, rosterBox)
-        row:SetSize(372, 24)
-        row:SetPoint("TOPLEFT", 10, -54 - ((i - 1) * 26))
-        NS.ApplyDarkFrameStyle(row, { 0.18, 0.18, 0.22 }, 0.85)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(14, 14)
+        row.icon:SetPoint("LEFT", 5, 0)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-        local chk = NS.CreateDarkCheckbox(row, "", function(checked)
-            NS.ToggleAltEnabled(i, checked)
-            RefreshRoster()
-        end)
-        chk:SetPoint("LEFT", 6, 0)
-        row.check = chk
+        row.nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.nameFS:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
+        row.nameFS:SetWidth(134)
+        row.nameFS:SetJustifyH("LEFT")
 
-        local nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        nameFS:SetPoint("LEFT", chk, "RIGHT", 8, 0)
-        row.nameFS = nameFS
+        row.cntFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.cntFS:SetPoint("RIGHT", -6, 0)
+        row.cntFS:SetJustifyH("RIGHT")
 
-        local srcFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        srcFS:SetPoint("RIGHT", -68, 0)
-        row.srcFS = srcFS
-
-        local delBtn = CreateFrame("Button", nil, row)
-        delBtn:SetSize(16, 16)
-        delBtn:SetPoint("RIGHT", -4, 0)
-        local delFS = delBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        delFS:SetPoint("CENTER")
-        delFS:SetText("|cffff3b3bx|r")
-        delBtn:SetScript("OnClick", function()
-            NS.RemoveAltFromRoster(i)
-            RefreshRoster()
-        end)
-
-        local downBtn = CreateFrame("Button", nil, row)
-        downBtn:SetSize(16, 16)
-        downBtn:SetPoint("RIGHT", delBtn, "LEFT", -2, 0)
-        local downFS = downBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        downFS:SetPoint("CENTER")
-        downFS:SetText("|cffffd100v|r")
-        downBtn:SetScript("OnClick", function()
-            NS.MoveAlt(i, 1)
-            RefreshRoster()
-        end)
-
-        local upBtn = CreateFrame("Button", nil, row)
-        upBtn:SetSize(16, 16)
-        upBtn:SetPoint("RIGHT", downBtn, "LEFT", -2, 0)
-        local upFS = upBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        upFS:SetPoint("CENTER")
-        upFS:SetText("|cffffd100^|r")
-        upBtn:SetScript("OnClick", function()
-            NS.MoveAlt(i, -1)
-            RefreshRoster()
-        end)
-
-        table.insert(rosterRows, row)
+        dispatchListRows[i] = row
     end
 
-    -- Manual Quick-Add Input
-    addEditBox = NS.CreateDarkEditBox(rosterBox, 288, 24, false)
-    addEditBox:SetPoint("BOTTOMLEFT", 10, 10)
-    addEditBox:SetScript("OnEnterPressed", function(self)
-        local added = NS.AddMultipleAlts(self:GetText(), "Manual")
-        if added > 0 then
-            self:SetText("")
-            RefreshRoster()
-        end
-        self:ClearFocus()
-    end)
+    local stackLbl = step1Box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    stackLbl:SetPoint("BOTTOMLEFT", 10, 14)
+    stackLbl:SetText("|cffb4b8c2Default Stack (1-20):|r")
 
-    local addBtn = NS.CreateWoWButton(rosterBox, 76, 24, "+ Add", true)
-    addBtn:SetPoint("LEFT", addEditBox, "RIGHT", 6, 0)
-    addBtn:SetScript("OnClick", function()
-        local added = NS.AddMultipleAlts(addEditBox:GetText(), "Manual")
-        if added > 0 then
-            addEditBox:SetText("")
-            RefreshRoster()
-        end
-        addEditBox:ClearFocus()
-    end)
-
-    -- Bottom Right: Scarlet Ruby Dispatch Box
-    local mailBox = CreateFrame("Frame", nil, batchPanel)
-    mailBox:SetSize(312, 246)
-    mailBox:SetPoint("TOPRIGHT", 0, -122)
-    NS.ApplyDarkFrameStyle(mailBox, { 0.25, 0.25, 0.28 }, 0.95)
-
-    local mTitle = mailBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    mTitle:SetPoint("TOPLEFT", 10, -10)
-    mTitle:SetText("|cffffd100SCARLET RUBY DISPATCH|r")
-
-    local itemStrip = CreateFrame("Frame", nil, mailBox)
-    itemStrip:SetSize(292, 24)
-    itemStrip:SetPoint("TOPLEFT", 10, -28)
-    NS.ApplyDarkFrameStyle(itemStrip, { 0.0, 0.44, 0.87 }, 0.9)
-
-    local itemFS = itemStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    itemFS:SetPoint("LEFT", 8, 0)
-    itemFS:SetText("|cff0070dd[Scarlet Ruby]|r")
-
-    local idFS = itemStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    idFS:SetPoint("RIGHT", -8, 0)
-    idFS:SetText("|cff9d9d9dID: 36919|r")
-
-    local stackLbl = mailBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    stackLbl:SetPoint("TOPLEFT", 10, -64)
-    stackLbl:SetText("|cffe6cc80Stack Size (1-20):|r")
-
-    stackDropdown = NS.CreateWoWButton(mailBox, 84, 22, "5 v", false)
-    stackDropdown:SetPoint("TOPRIGHT", -10, -59)
-    stackValueText = stackDropdown.label
-    stackDropdown:SetScript("OnClick", function(self)
+    stackIncBtn = NS.CreateWoWButton(step1Box, 20, 22, "+", false)
+    stackIncBtn:SetPoint("BOTTOMRIGHT", -10, 9)
+    stackIncBtn:SetScript("OnClick", function()
         local cur = tonumber(NS.GetSettings().stackSize) or 5
-        local nxt = (cur % 20) + 1
-        NS.GetSettings().stackSize = nxt
-        RefreshRoster()
+        NS.GetSettings().stackSize = (cur % 20) + 1
+        RefreshAllBatchViews()
     end)
-    stackDropdown:SetScript("OnMouseWheel", function(self, delta)
+
+    local stackValBox = CreateFrame("Frame", nil, step1Box)
+    stackValBox:SetSize(32, 22)
+    stackValBox:SetPoint("RIGHT", stackIncBtn, "LEFT", -2, 0)
+    stackValBox:EnableMouseWheel(true)
+    NS.ApplyThemedSurface(stackValBox, "input")
+    stackValBox:SetScript("OnMouseWheel", function(self, delta)
         local cur = tonumber(NS.GetSettings().stackSize) or 5
         local nxt = cur + delta
         if nxt < 1 then nxt = 20 elseif nxt > 20 then nxt = 1 end
         NS.GetSettings().stackSize = nxt
-        RefreshRoster()
+        RefreshAllBatchViews()
     end)
-    stackDropdown:EnableMouseWheel(true)
 
-    reqLabel = mailBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    reqLabel:SetPoint("TOPLEFT", 10, -92)
+    stackValueText = stackValBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    stackValueText:SetPoint("CENTER", 0, 0)
+    stackValueText:SetText("5")
 
-    stockLabel = mailBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    stockLabel:SetPoint("TOPLEFT", 10, -112)
+    stackDecBtn = NS.CreateWoWButton(step1Box, 20, 22, "-", false)
+    stackDecBtn:SetPoint("RIGHT", stackValBox, "LEFT", -2, 0)
+    stackDecBtn:SetScript("OnClick", function()
+        local cur = tonumber(NS.GetSettings().stackSize) or 5
+        NS.GetSettings().stackSize = (cur <= 1) and 20 or (cur - 1)
+        RefreshAllBatchViews()
+    end)
 
-    sendBtn = NS.CreateWoWButton(mailBox, 292, 32, "Send It!", true)
-    sendBtn:SetPoint("TOPLEFT", 10, -134)
+    -- Connector Arrow 1 -> 2
+    local arrow12 = batchPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    arrow12:SetPoint("TOPLEFT", 240, -162)
+    arrow12:SetText("|cff" .. t.headerGold .. ">|r")
+
+    -- ================= STEP 2: ALT ROSTER (CENTER COLUMN) =================
+    local step2Box = CreateFrame("Frame", nil, batchPanel)
+    step2Box:SetSize(356, 270)
+    step2Box:SetPoint("TOPLEFT", 252, -150)
+    NS.ApplyThemedSurface(step2Box, "panel")
+    CreateStepHeader(step2Box, 2, "STEP 2: ALT ROSTER", "CHECK ALTS & ADJUST QUANTITIES")
+
+    step2Box:EnableMouseWheel(true)
+    step2Box:SetScript("OnMouseWheel", function(self, delta)
+        rosterOffset = rosterOffset - delta
+        RefreshRosterStep()
+    end)
+
+    rosterBoxScrollLabel = step2Box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    rosterBoxScrollLabel:SetPoint("TOPRIGHT", -10, -12)
+    rosterBoxScrollLabel:SetText("")
+
+    local btnImpAcct = NS.CreateWoWButton(step2Box, 106, 20, "Import Acct", true)
+    btnImpAcct:SetPoint("TOPLEFT", 10, -37)
+    btnImpAcct:SetScript("OnClick", function()
+        local added, skipped = NS.ImportCurrentAccount(false)
+        NS.Print(string.format("Imported %d same-account alt(s) (%d skipped).", added, skipped))
+        RefreshAllBatchViews()
+    end)
+
+    local btnImpStr = NS.CreateWoWButton(step2Box, 112, 20, "Import String", true)
+    btnImpStr:SetPoint("LEFT", btnImpAcct, "RIGHT", 6, 0)
+    btnImpStr:SetScript("OnClick", function() NS.FireCallback("OPEN_POPUP", "import") end)
+
+    local btnExpStr = NS.CreateWoWButton(step2Box, 106, 20, "Export Alts", false)
+    btnExpStr:SetPoint("LEFT", btnImpStr, "RIGHT", 6, 0)
+    btnExpStr:SetScript("OnClick", function() NS.FireCallback("OPEN_POPUP", "export") end)
+
+    selectAllCheck = NS.CreateDarkCheckbox(step2Box, "Select All", function(checked)
+        if NS.SetAllAltsEnabled then
+            NS.SetAllAltsEnabled(checked and true or false)
+            RefreshAllBatchViews()
+        end
+    end)
+    selectAllCheck:SetPoint("TOPLEFT", 10, -61)
+    selectAllCheck:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Select / Deselect All Alts", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("Toggle all alts in the roster on or off for batch dispatch.", 0.78, 0.80, 0.85, true)
+        GameTooltip:Show()
+    end)
+    selectAllCheck:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    for i = 1, ROSTER_VISIBLE_ROWS do
+        local row = CreateFrame("Frame", nil, step2Box)
+        row:SetSize(336, 22)
+        row:SetPoint("TOPLEFT", 10, -83 - ((i - 1) * 24))
+        NS.ApplyThemedSurface(row, "row")
+
+        local chk = NS.CreateDarkCheckbox(row, "", function(checked)
+            NS.ToggleAltEnabled(i, checked)
+            RefreshAllBatchViews()
+        end)
+        chk:SetPoint("LEFT", 5, 0)
+        row.check = chk
+
+        local delBtn = CreateFrame("Button", nil, row)
+        delBtn:SetSize(14, 16)
+        delBtn:SetPoint("RIGHT", -3, 0)
+        local delFS = delBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        delFS:SetPoint("CENTER")
+        delFS:SetText("|cffd96b6bx|r")
+        row.delBtn = delBtn
+
+        local downBtn = CreateFrame("Button", nil, row)
+        downBtn:SetSize(14, 16)
+        downBtn:SetPoint("RIGHT", delBtn, "LEFT", -1, 0)
+        local downFS = downBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        downFS:SetPoint("CENTER")
+        downFS:SetText("|cff8e939ev|r")
+        row.downBtn = downBtn
+
+        local upBtn = CreateFrame("Button", nil, row)
+        upBtn:SetSize(14, 16)
+        upBtn:SetPoint("RIGHT", downBtn, "LEFT", -1, 0)
+        local upFS = upBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        upFS:SetPoint("CENTER")
+        upFS:SetText("|cff8e939e^|r")
+        row.upBtn = upBtn
+
+        local nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        nameFS:SetPoint("LEFT", chk, "RIGHT", 5, 0)
+        nameFS:SetWidth(68)
+        nameFS:SetJustifyH("LEFT")
+        nameFS:SetWordWrap(false)
+        row.nameFS = nameFS
+
+        local itemBtn = CreateFrame("Button", nil, row)
+        itemBtn:SetPoint("LEFT", nameFS, "RIGHT", 3, 0)
+        itemBtn:SetPoint("RIGHT", upBtn, "LEFT", -4, 0)
+        itemBtn:SetHeight(18)
+        itemBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        itemBtn:EnableMouseWheel(true)
+        NS.ApplyThemedSurface(itemBtn, "input")
+
+        itemBtn.icon = itemBtn:CreateTexture(nil, "ARTWORK")
+        itemBtn.icon:SetSize(13, 13)
+        itemBtn.icon:SetPoint("LEFT", 4, 0)
+        itemBtn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+        itemBtn.text = itemBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        itemBtn.text:SetPoint("LEFT", itemBtn.icon, "RIGHT", 3, 0)
+        itemBtn.text:SetPoint("RIGHT", itemBtn, "RIGHT", -3, 0)
+        itemBtn.text:SetJustifyH("LEFT")
+        itemBtn.text:SetWordWrap(false)
+        row.itemBtn = itemBtn
+
+        local cdFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        cdFS:SetPoint("LEFT", itemBtn, "RIGHT", 2, 0)
+        cdFS:SetWidth(0)
+        cdFS:SetJustifyH("LEFT")
+        cdFS:SetWordWrap(false)
+        cdFS:Hide()
+        row.cdFS = cdFS
+
+        table.insert(rosterRows, row)
+    end
+
+    addEditBox = NS.CreateDarkEditBox(step2Box, 178, 22, false)
+    addEditBox:SetPoint("BOTTOMLEFT", 10, 9)
+    addEditBox:SetScript("OnEnterPressed", function(self)
+        local added = NS.AddMultipleAlts(self:GetText(), "Manual")
+        if added > 0 then
+            self:SetText("")
+            RefreshAllBatchViews()
+        end
+        self:ClearFocus()
+    end)
+
+    local addBtn = NS.CreateWoWButton(step2Box, 56, 22, "+ Add", false)
+    addBtn:SetPoint("LEFT", addEditBox, "RIGHT", 5, 0)
+    addBtn:SetScript("OnClick", function()
+        local added = NS.AddMultipleAlts(addEditBox:GetText(), "Manual")
+        if added > 0 then
+            addEditBox:SetText("")
+            RefreshAllBatchViews()
+        end
+        addEditBox:ClearFocus()
+    end)
+
+    clearOverridesBtn = NS.CreateWoWButton(step2Box, 76, 22, "Reset Alts", false)
+    clearOverridesBtn:SetPoint("BOTTOMRIGHT", -10, 9)
+    clearOverridesBtn:SetScript("OnClick", function()
+        NS.ClearAllAltOverrides()
+        RefreshAllBatchViews()
+    end)
+    clearOverridesBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Reset Per-Alt Overrides", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("Resets all alts to the Step 1 Default Item and Stack Size.", 0.78, 0.80, 0.85, true)
+        GameTooltip:Show()
+    end)
+    clearOverridesBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    clearOverridesBtn:Hide()
+
+    -- Connector Arrow 2 -> 3
+    local arrow23 = batchPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    arrow23:SetPoint("TOPLEFT", 612, -162)
+    arrow23:SetText("|cff" .. t.headerGold .. ">|r")
+
+    -- ================= STEP 3: MAIL QUEUE REPORT (RIGHT COLUMN) =================
+    local step3Box = CreateFrame("Frame", nil, batchPanel)
+    step3Box:SetSize(224, 270)
+    step3Box:SetPoint("TOPRIGHT", 0, -150)
+    NS.ApplyThemedSurface(step3Box, "panel")
+    CreateStepHeader(step3Box, 3, "STEP 3: MAIL QUEUE REPORT", "REVIEW QUEUE & CLICK SEND")
+
+    addSelectedQueueBtn = NS.CreateWoWButton(step3Box, 86, 22, "+ Queue (0)", true)
+    addSelectedQueueBtn:SetPoint("TOPLEFT", 10, -37)
+    addSelectedQueueBtn:SetScript("OnClick", function()
+        if NS.AddSelectedAltsToQueue then
+            NS.AddSelectedAltsToQueue()
+            RefreshAllBatchViews()
+        end
+    end)
+    addSelectedQueueBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Add Checked Alts to Queue", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("Adds all checked alts from Step 2 (with their current item and stack sizes) into the Step 3 mail queue.", 0.78, 0.80, 0.85, true)
+        GameTooltip:Show()
+    end)
+    addSelectedQueueBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    clearQueueBtn = NS.CreateWoWButton(step3Box, 46, 22, "Clear", false)
+    clearQueueBtn:SetPoint("LEFT", addSelectedQueueBtn, "RIGHT", 4, 0)
+    clearQueueBtn:SetScript("OnClick", function()
+        if NS.ClearMailQueue then
+            NS.ClearMailQueue()
+            RefreshAllBatchViews()
+        end
+    end)
+    clearQueueBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Clear Mail Queue", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("Removes all staged recipients from the Step 3 mail queue.", 0.78, 0.80, 0.85, true)
+        GameTooltip:Show()
+    end)
+    clearQueueBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    queueDetailsBtn = NS.CreateWoWButton(step3Box, 64, 22, "Details >", false)
+    queueDetailsBtn:SetPoint("TOPRIGHT", -10, -37)
+    queueDetailsBtn:SetScript("OnClick", function()
+        if NS.ToggleQueuePopout then
+            NS.ToggleQueuePopout(mainFrame)
+            RefreshQueueReportStep()
+        end
+    end)
+    queueDetailsBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Popout Detailed Mail Queue", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("Opens a side window listing every queued recipient, item, quantity, and readiness status.", 0.78, 0.80, 0.85, true)
+        GameTooltip:Show()
+    end)
+    queueDetailsBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local reportCard = CreateFrame("Frame", nil, step3Box)
+    reportCard:SetSize(204, 144)
+    reportCard:SetPoint("TOPLEFT", 10, -63)
+    NS.ApplyThemedSurface(reportCard, "input")
+
+    local r1Lbl = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r1Lbl:SetPoint("TOPLEFT", 8, -7)
+    r1Lbl:SetText("|cff8e939eRecipients:|r")
+
+    qRecipientsValFS = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    qRecipientsValFS:SetPoint("TOPRIGHT", -8, -7)
+    qRecipientsValFS:SetJustifyH("RIGHT")
+
+    local div1 = reportCard:CreateTexture(nil, "ARTWORK")
+    div1:SetTexture(t.subBorder[1], t.subBorder[2], t.subBorder[3], 0.65)
+    div1:SetSize(188, 1)
+    div1:SetPoint("TOPLEFT", 8, -22)
+
+    local r2Lbl = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r2Lbl:SetPoint("TOPLEFT", 8, -27)
+    r2Lbl:SetText("|cff8e939eTotal Items:|r")
+
+    qItemsValFS = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    qItemsValFS:SetPoint("TOPRIGHT", -8, -27)
+    qItemsValFS:SetWidth(122)
+    qItemsValFS:SetJustifyH("RIGHT")
+
+    local div2 = reportCard:CreateTexture(nil, "ARTWORK")
+    div2:SetTexture(t.subBorder[1], t.subBorder[2], t.subBorder[3], 0.65)
+    div2:SetSize(188, 1)
+    div2:SetPoint("TOPLEFT", 8, -80)
+
+    local r3Lbl = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r3Lbl:SetPoint("TOPLEFT", 8, -85)
+    r3Lbl:SetText("|cff8e939eBag Stock:|r")
+
+    qStockValFS = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    qStockValFS:SetPoint("TOPRIGHT", -8, -85)
+    qStockValFS:SetWidth(128)
+    qStockValFS:SetJustifyH("RIGHT")
+
+    local r4Lbl = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r4Lbl:SetPoint("TOPLEFT", 8, -103)
+    r4Lbl:SetText("|cff8e939eStatus:|r")
+
+    qStatusValFS = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    qStatusValFS:SetPoint("TOPLEFT", 50, -103)
+    qStatusValFS:SetPoint("TOPRIGHT", -8, -103)
+    qStatusValFS:SetHeight(36)
+    qStatusValFS:SetJustifyH("RIGHT")
+    qStatusValFS:SetJustifyV("TOP")
+
+    sendBtn = NS.CreateWoWButton(step3Box, 204, 30, "SEND IT!", true)
+    sendBtn:SetPoint("TOPLEFT", 10, -212)
     sendBtn:SetScript("OnClick", function()
         NS.StartOrToggleBatch()
-        RefreshRoster()
+        RefreshAllBatchViews()
     end)
 
-    retryBtn = NS.CreateWoWButton(mailBox, 142, 32, "Retry Alt", true)
-    retryBtn:SetPoint("TOPLEFT", 10, -134)
+    retryBtn = NS.CreateWoWButton(step3Box, 99, 30, "Retry Alt", true)
+    retryBtn:SetPoint("TOPLEFT", 10, -212)
     retryBtn:SetScript("OnClick", function()
         NS.RetryCurrentAlt()
-        RefreshRoster()
+        RefreshAllBatchViews()
     end)
     retryBtn:Hide()
 
-    skipBtn = NS.CreateWoWButton(mailBox, 142, 32, "Skip Alt", false)
-    skipBtn:SetPoint("TOPRIGHT", -10, -134)
+    skipBtn = NS.CreateWoWButton(step3Box, 99, 30, "Skip Alt", false)
+    skipBtn:SetPoint("TOPRIGHT", -10, -212)
     skipBtn:SetScript("OnClick", function()
         NS.SkipCurrentAlt()
-        RefreshRoster()
+        RefreshAllBatchViews()
     end)
     skipBtn:Hide()
 
-    local statusBox = CreateFrame("Frame", nil, mailBox)
-    statusBox:SetSize(292, 54)
-    statusBox:SetPoint("BOTTOMLEFT", 10, 10)
-    NS.ApplyDarkFrameStyle(statusBox, { 0.18, 0.18, 0.22 }, 0.9)
+    qFooterFS = step3Box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    qFooterFS:SetPoint("BOTTOMLEFT", 10, 10)
+    qFooterFS:SetText("|cff8e939eAlts: 0 | Queued: 0 items|r")
 
-    statusLabel = statusBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    statusLabel:SetPoint("TOPLEFT", 8, -8)
-    statusLabel:SetText("Status: Idle")
-
-    queueLabel = statusBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    queueLabel:SetPoint("TOPLEFT", 8, -26)
-    queueLabel:SetText("Queue: 0 / 0 sent")
-
-    -- Tab 2 & Tab 3 Containers
     if NS.BuildHistoryTab then
         tabPanels.log = NS.BuildHistoryTab(f)
     end
@@ -508,6 +1388,18 @@ local function BuildMainFrame()
     SelectTab("batch")
     return f
 end
+
+NS.RegisterCallback("THEME_CHANGED", function()
+    if not mainFrame then return end
+    local t = NS.GetActiveTheme()
+    if mainFrame.titleFS then
+        mainFrame.titleFS:SetText("|cff" .. t.headerGold .. "AlchemistsAnonymous|r |cff8e939ev" .. NS.version .. "|r")
+    end
+    NS.RefreshAllThemedWidgets()
+    UpdateTabStyles()
+    RefreshTransmutes()
+    RefreshAllBatchViews()
+end)
 
 NS.RegisterCallback("ADDON_READY", function()
     BuildMainFrame()
@@ -521,7 +1413,7 @@ NS.RegisterCallback("TOGGLE_MAIN_FRAME", function()
         ApplyWindowPosition()
         f:Show()
         RefreshTransmutes()
-        RefreshRoster()
+        RefreshAllBatchViews()
     end
 end)
 
@@ -531,7 +1423,7 @@ NS.RegisterCallback("SET_MAIN_FRAME_SHOWN", function(show)
         ApplyWindowPosition()
         f:Show()
         RefreshTransmutes()
-        RefreshRoster()
+        RefreshAllBatchViews()
     else
         f:Hide()
     end
@@ -550,11 +1442,14 @@ NS.RegisterCallback("MAIL_OPENED", function()
         ApplyWindowPosition()
         f:Show()
         SelectTab("batch")
+        if NS.EnsureSendMailTabOpen then
+            NS.EnsureSendMailTabOpen()
+        end
     end
 end)
 
 NS.RegisterCallback("MAIL_ENDED", function()
-    RefreshRoster()
+    RefreshAllBatchViews()
 end)
 
 NS.RegisterCallback("TRADESKILL_CHANGED", function()
@@ -563,15 +1458,29 @@ end)
 
 NS.RegisterCallback("BAGS_CHANGED", function()
     RefreshTransmutes()
-    RefreshRoster()
+    RefreshAllBatchViews()
 end)
 
 NS.RegisterCallback("ROSTER_CHANGED", function()
-    RefreshRoster()
+    RefreshAllBatchViews()
+end)
+
+NS.RegisterCallback("COOLDOWNS_UPDATED", function()
+    RefreshTransmutes()
+    RefreshAllBatchViews()
+end)
+
+NS.RegisterCallback("DISPATCH_ITEM_CHANGED", function()
+    RefreshAllBatchViews()
 end)
 
 NS.RegisterCallback("MAILER_STATE_CHANGED", function()
-    RefreshRoster()
+    RefreshTransmutes()
+    RefreshAllBatchViews()
+end)
+
+NS.RegisterCallback("QUEUE_POPOUT_CHANGED", function()
+    RefreshQueueReportStep()
 end)
 
 NS.RegisterCallback("WINDOW_POS_RESET", function()

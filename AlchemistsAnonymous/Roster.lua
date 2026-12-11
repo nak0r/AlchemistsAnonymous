@@ -4,22 +4,31 @@ local function NormalizeName(raw)
     if type(raw) ~= "string" then return nil end
     local trimmed = raw:match("^%s*(.-)%s*$")
     if not trimmed or trimmed == "" then return nil end
-    -- Strip realm suffix if present on same-realm setups
     trimmed = trimmed:match("^([^%-]+)") or trimmed
     if #trimmed == 0 or #trimmed > 12 then return nil end
     local lower = trimmed:lower()
     return lower:sub(1, 1):upper() .. lower:sub(2)
 end
 
-function NS.PlayerHasAlchemySkill()
+local function PlayerHasProfessionSkill(profName)
     local numSkills = GetNumSkillLines and GetNumSkillLines() or 0
     for i = 1, numSkills do
-        local skillName, isHeader = GetSkillLineInfo(i)
-        if not isHeader and skillName == "Alchemy" then
-            return true
+        local skillName, isHeader, _, skillRank, _, _, skillMaxRank = GetSkillLineInfo(i)
+        if not isHeader and skillName == profName then
+            if (skillMaxRank and skillMaxRank > 0) or (skillRank and skillRank > 0) then
+                return true
+            end
         end
     end
     return false
+end
+
+function NS.PlayerHasAlchemySkill()
+    return PlayerHasProfessionSkill("Alchemy")
+end
+
+function NS.PlayerHasJewelcraftingSkill()
+    return PlayerHasProfessionSkill("Jewelcrafting")
 end
 
 function NS.RecordCurrentCharacter()
@@ -28,16 +37,40 @@ function NS.RecordCurrentCharacter()
     if not norm then return end
 
     local node = NS.GetRealmData(realm, faction)
+    local numSkills = GetNumSkillLines and GetNumSkillLines() or 0
     local hasAlch = NS.PlayerHasAlchemySkill()
     if NS.IsAlchemyOpen and NS.IsAlchemyOpen() then
         hasAlch = true
     end
 
+    local hasJC = NS.PlayerHasJewelcraftingSkill()
+    if NS.IsProfessionOpen and NS.IsProfessionOpen("Jewelcrafting") then
+        hasJC = true
+    end
+
+    -- Migrate any early-login Neutral entry for this character once real faction is known
     local prev = node.knownChars[norm] or {}
+    if faction ~= "Neutral" and AlchemistsAnonymousDB and AlchemistsAnonymousDB.realms
+       and AlchemistsAnonymousDB.realms[realm] and AlchemistsAnonymousDB.realms[realm]["Neutral"] then
+        local neutralChars = AlchemistsAnonymousDB.realms[realm]["Neutral"].knownChars
+        if neutralChars and neutralChars[norm] then
+            prev = neutralChars[norm]
+            neutralChars[norm] = nil
+        end
+    end
+
+    local finalAlch = hasAlch
+    local finalJC = hasJC
+    if numSkills == 0 then
+        finalAlch = finalAlch or prev.hasAlchemy or false
+        finalJC = finalJC or prev.hasJewelcrafting or false
+    end
+
     node.knownChars[norm] = {
-        hasAlchemy = hasAlch or prev.hasAlchemy or false,
-        classFile  = classFile or prev.classFile,
-        lastSeen   = time(),
+        hasAlchemy       = finalAlch,
+        hasJewelcrafting = finalJC,
+        classFile        = classFile or prev.classFile,
+        lastSeen         = time(),
     }
     NS.FireCallback("ROSTER_CHANGED")
 end
@@ -109,6 +142,27 @@ function NS.ToggleAltEnabled(index, enabled)
     NS.FireCallback("ROSTER_CHANGED")
 end
 
+function NS.AreAllAltsEnabled()
+    local node = NS.GetRealmData()
+    if not node.roster or #node.roster == 0 then return false end
+    for i = 1, #node.roster do
+        if not node.roster[i].enabled then
+            return false
+        end
+    end
+    return true
+end
+
+function NS.SetAllAltsEnabled(enabled)
+    local node = NS.GetRealmData()
+    if not node.roster or #node.roster == 0 then return end
+    local targetState = enabled and true or false
+    for i = 1, #node.roster do
+        node.roster[i].enabled = targetState
+    end
+    NS.FireCallback("ROSTER_CHANGED")
+end
+
 function NS.MoveAlt(index, delta)
     local node = NS.GetRealmData()
     local target = index + delta
@@ -119,13 +173,67 @@ function NS.MoveAlt(index, delta)
     NS.FireCallback("ROSTER_CHANGED")
 end
 
+function NS.SetAltDispatchItem(index, itemID, stackSize)
+    local node = NS.GetRealmData()
+    local entry = node.roster[index]
+    if not entry then return end
+    entry.itemID = itemID
+    if itemID == nil then
+        entry.stackSize = nil
+    elseif stackSize ~= nil then
+        entry.stackSize = math.max(1, math.min(20, tonumber(stackSize) or 1))
+    end
+    NS.FireCallback("ROSTER_CHANGED")
+end
+
+function NS.SetAltStackSize(index, stackSize)
+    local node = NS.GetRealmData()
+    local entry = node.roster[index]
+    if not entry then return end
+    if stackSize == nil then
+        entry.stackSize = nil
+    else
+        entry.stackSize = math.max(1, math.min(20, tonumber(stackSize) or 1))
+    end
+    NS.FireCallback("ROSTER_CHANGED")
+end
+
+function NS.ClearAllAltOverrides()
+    local node = NS.GetRealmData()
+    for i = 1, #node.roster do
+        node.roster[i].itemID = nil
+        node.roster[i].stackSize = nil
+    end
+    NS.FireCallback("ROSTER_CHANGED")
+end
+
+function NS.HasAnyAltOverrides()
+    local node = NS.GetRealmData()
+    for i = 1, #node.roster do
+        if node.roster[i].itemID ~= nil or node.roster[i].stackSize ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
 function NS.GetActiveAlts()
     local node = NS.GetRealmData()
+    local settings = NS.GetSettings()
+    local defaultItemID = settings.dispatchItemID or NS.SCARLET_RUBY_ID
+    local defaultStack = tonumber(settings.stackSize) or 5
     local active = {}
     for i = 1, #node.roster do
         local entry = node.roster[i]
         if entry.enabled and entry.name and entry.name ~= "" then
-            table.insert(active, { index = i, name = entry.name, source = entry.source })
+            table.insert(active, {
+                index = i,
+                name = entry.name,
+                source = entry.source,
+                itemID = entry.itemID or defaultItemID,
+                stackSize = entry.stackSize or defaultStack,
+                isCustom = (entry.itemID ~= nil or entry.stackSize ~= nil),
+            })
         end
     end
     return active
@@ -160,7 +268,6 @@ function NS.ExportAltsString(alchemistsOnly)
     local names = {}
     local seen = {}
 
-    -- Include known chars from this account matching filter
     for charName, info in pairs(node.knownChars) do
         local norm = NormalizeName(charName)
         if norm and not seen[norm:lower()] then
@@ -171,7 +278,6 @@ function NS.ExportAltsString(alchemistsOnly)
         end
     end
 
-    -- Also include existing roster entries when exporting unfiltered or manual/alt entries
     if not alchemistsOnly then
         for i = 1, #node.roster do
             local norm = NormalizeName(node.roster[i].name)
@@ -203,4 +309,262 @@ function NS.ImportAltsString(rawString)
 
     local added, skipped = NS.AddMultipleAlts(listPart, "AltAcct")
     return true, string.format("Imported %d alt(s) (%d skipped/existing)", added, skipped)
+end
+
+function NS.GetCharacterCooldowns(charName)
+    if not charName or charName == "" then
+        return {
+            transmuteOnCD = false,
+            transmuteRem = 0,
+            icyPrismOnCD = false,
+            icyPrismRem = 0,
+            hasAlchemy = false,
+            hasJewelcrafting = false,
+            hasData = false,
+        }
+    end
+    local norm = NormalizeName(charName) or charName
+    local node = NS.GetRealmData()
+    local info = node.knownChars and (node.knownChars[norm] or node.knownChars[charName])
+    if not info then
+        return {
+            transmuteOnCD = false,
+            transmuteRem = 0,
+            icyPrismOnCD = false,
+            icyPrismRem = 0,
+            hasAlchemy = false,
+            hasJewelcrafting = false,
+            hasData = false,
+        }
+    end
+    local now = time()
+    local playerNorm = NormalizeName((NS.GetPlayerContext and select(1, NS.GetPlayerContext())) or UnitName("player") or "")
+    local isCurrentPlayer = (playerNorm ~= nil and norm:lower() == playerNorm:lower())
+
+    local txUntil = tonumber(info.transmuteCDUntil) or 0
+    local ipUntil = tonumber(info.icyPrismCDUntil) or 0
+    local txRem = math.max(0, txUntil - now)
+    local ipRem = math.max(0, ipUntil - now)
+    local hasAlch = info.hasAlchemy and true or false
+    local hasJC = info.hasJewelcrafting and true or false
+
+    if isCurrentPlayer then
+        local numSkills = GetNumSkillLines and GetNumSkillLines() or 0
+        local liveAlch = (NS.PlayerHasAlchemySkill and NS.PlayerHasAlchemySkill()) or (NS.IsAlchemyOpen and NS.IsAlchemyOpen()) or false
+        local liveJC = (NS.PlayerHasJewelcraftingSkill and NS.PlayerHasJewelcraftingSkill())
+            or (NS.IsProfessionOpen and NS.IsProfessionOpen("Jewelcrafting"))
+            or (NS.HasJewelcraftingBeenOpened and NS.HasJewelcraftingBeenOpened())
+            or false
+        if numSkills > 0 or liveAlch then
+            hasAlch = liveAlch
+        end
+        if numSkills > 0 or liveJC then
+            hasJC = liveJC
+        end
+        if NS.GetSharedTransmuteCooldown then
+            local liveTxOnCD, liveTxRem = NS.GetSharedTransmuteCooldown()
+            if liveTxOnCD and liveTxRem and liveTxRem > 0 then
+                hasAlch = true
+                txRem = liveTxRem
+            end
+        end
+        if NS.GetRecipeCooldown and NS.TRANSMUTES then
+            for i = 1, #NS.TRANSMUTES do
+                if NS.TRANSMUTES[i].key == "icyprism" then
+                    local liveIpOnCD, liveIpRem = NS.GetRecipeCooldown(NS.TRANSMUTES[i])
+                    if liveIpOnCD and liveIpRem and liveIpRem > 0 then
+                        hasJC = true
+                        ipRem = liveIpRem
+                    end
+                    break
+                end
+            end
+        end
+    end
+    return {
+        transmuteOnCD = hasAlch and (txRem > 0),
+        transmuteRem = hasAlch and txRem or 0,
+        icyPrismOnCD = hasJC and (ipRem > 0),
+        icyPrismRem = hasJC and ipRem or 0,
+        hasAlchemy = hasAlch,
+        hasJewelcrafting = hasJC,
+        hasData = (info.cdUpdatedAt ~= nil or txUntil > 0 or ipUntil > 0 or hasAlch or hasJC),
+        lastSeen = info.lastSeen,
+        classFile = info.classFile,
+    }
+end
+
+function NS.GetAccountCooldownSummary()
+    if NS.SyncCurrentCharacterCooldowns then
+        NS.SyncCurrentCharacterCooldowns()
+    end
+    local node = NS.GetRealmData()
+    local now = time()
+    local playerNorm = NormalizeName((NS.GetPlayerContext and select(1, NS.GetPlayerContext())) or UnitName("player") or "")
+    local liveTxOnCD, liveTxRem = false, 0
+    if NS.GetSharedTransmuteCooldown then
+        liveTxOnCD, liveTxRem = NS.GetSharedTransmuteCooldown()
+    end
+    local liveIpOnCD, liveIpRem = false, 0
+    if NS.GetRecipeCooldown and NS.TRANSMUTES then
+        for i = 1, #NS.TRANSMUTES do
+            if NS.TRANSMUTES[i].key == "icyprism" then
+                liveIpOnCD, liveIpRem = NS.GetRecipeCooldown(NS.TRANSMUTES[i])
+                break
+            end
+        end
+    end
+
+    local txReadyCount, txTotalTracked = 0, 0
+    local ipReadyCount, ipTotalTracked = 0, 0
+    local txAlts, ipAlts = {}, {}
+
+    if node.knownChars then
+        for charName, info in pairs(node.knownChars) do
+            if type(info) == "table" then
+                local normChar = NormalizeName(charName) or charName
+                local isCurrent = (playerNorm ~= nil and normChar:lower() == playerNorm:lower())
+
+                local numSkills = isCurrent and (GetNumSkillLines and GetNumSkillLines() or 0) or 0
+                local hasAlch = info.hasAlchemy and true or false
+                local txUntil = tonumber(info.transmuteCDUntil) or 0
+                local txRem = math.max(0, txUntil - now)
+                if isCurrent then
+                    local liveAlch = (NS.PlayerHasAlchemySkill and NS.PlayerHasAlchemySkill()) or (NS.IsAlchemyOpen and NS.IsAlchemyOpen()) or false
+                    if numSkills > 0 or liveAlch then
+                        hasAlch = liveAlch
+                    end
+                    if liveTxOnCD and liveTxRem and liveTxRem > 0 then
+                        hasAlch = true
+                        txRem = liveTxRem
+                    end
+                end
+                if not hasAlch then
+                    txRem = 0
+                end
+                if hasAlch then
+                    txTotalTracked = txTotalTracked + 1
+                    local onCD = (txRem > 0)
+                    if not onCD then
+                        txReadyCount = txReadyCount + 1
+                    end
+                    table.insert(txAlts, {
+                        name = charName,
+                        classFile = info.classFile,
+                        hasProf = true,
+                        onCD = onCD,
+                        rem = txRem,
+                    })
+                end
+
+                local hasJC = info.hasJewelcrafting and true or false
+                local ipUntil = tonumber(info.icyPrismCDUntil) or 0
+                local ipRem = math.max(0, ipUntil - now)
+                if isCurrent then
+                    local liveJC = (NS.PlayerHasJewelcraftingSkill and NS.PlayerHasJewelcraftingSkill())
+                        or (NS.IsProfessionOpen and NS.IsProfessionOpen("Jewelcrafting"))
+                        or (NS.HasJewelcraftingBeenOpened and NS.HasJewelcraftingBeenOpened())
+                        or false
+                    if numSkills > 0 or liveJC then
+                        hasJC = liveJC
+                    end
+                    if liveIpOnCD and liveIpRem and liveIpRem > 0 then
+                        hasJC = true
+                        ipRem = liveIpRem
+                    end
+                end
+                if not hasJC then
+                    ipRem = 0
+                end
+                if hasJC then
+                    ipTotalTracked = ipTotalTracked + 1
+                    local ipOnCD = (ipRem > 0)
+                    if not ipOnCD then
+                        ipReadyCount = ipReadyCount + 1
+                    end
+                    table.insert(ipAlts, {
+                        name = charName,
+                        classFile = info.classFile,
+                        hasProf = true,
+                        onCD = ipOnCD,
+                        rem = ipRem,
+                    })
+                end
+            end
+        end
+    end
+
+    table.sort(txAlts, function(a, b) return a.name:lower() < b.name:lower() end)
+    table.sort(ipAlts, function(a, b) return a.name:lower() < b.name:lower() end)
+
+    return {
+        txReady = txReadyCount,
+        txTracked = txTotalTracked,
+        ipReady = ipReadyCount,
+        ipTracked = ipTotalTracked,
+        txAlts = txAlts,
+        ipAlts = ipAlts,
+    }
+end
+
+function NS.SyncCurrentCharacterCooldowns()
+    local name, realm, faction, classFile = NS.GetPlayerContext and NS.GetPlayerContext()
+    local norm = NormalizeName(name)
+    if not norm then return end
+
+    local node = NS.GetRealmData and NS.GetRealmData(realm, faction)
+    if not node or not node.knownChars then return end
+
+    local prev = node.knownChars[norm] or {}
+    local numSkills = GetNumSkillLines and GetNumSkillLines() or 0
+    local liveAlch = (NS.PlayerHasAlchemySkill and NS.PlayerHasAlchemySkill()) or (NS.IsAlchemyOpen and NS.IsAlchemyOpen()) or false
+    local liveJC = (NS.PlayerHasJewelcraftingSkill and NS.PlayerHasJewelcraftingSkill())
+        or (NS.IsProfessionOpen and NS.IsProfessionOpen("Jewelcrafting"))
+        or (NS.HasJewelcraftingBeenOpened and NS.HasJewelcraftingBeenOpened())
+        or false
+    local hasAlch = (numSkills > 0) and liveAlch or (liveAlch or prev.hasAlchemy or false)
+    local hasJC = (numSkills > 0) and liveJC or (liveJC or prev.hasJewelcrafting or false)
+
+    local now = time()
+    local txUntil = tonumber(prev.transmuteCDUntil) or 0
+    local ipUntil = tonumber(prev.icyPrismCDUntil) or 0
+
+    if NS.GetSharedTransmuteCooldown then
+        local txOnCD, txRem = NS.GetSharedTransmuteCooldown()
+        if txOnCD and txRem and txRem > 0 then
+            hasAlch = true
+            txUntil = now + txRem
+        elseif txUntil > 0 and txUntil <= now then
+            txUntil = 0
+        end
+    end
+
+    if NS.GetRecipeCooldown and NS.TRANSMUTES then
+        local ipRecipe = nil
+        for i = 1, #NS.TRANSMUTES do
+            if NS.TRANSMUTES[i].key == "icyprism" then
+                ipRecipe = NS.TRANSMUTES[i]
+                break
+            end
+        end
+        if ipRecipe then
+            local ipOnCD, ipRem = NS.GetRecipeCooldown(ipRecipe)
+            if ipOnCD and ipRem and ipRem > 0 then
+                hasJC = true
+                ipUntil = now + ipRem
+            elseif ipUntil > 0 and ipUntil <= now then
+                ipUntil = 0
+            end
+        end
+    end
+
+    node.knownChars[norm] = {
+        hasAlchemy       = hasAlch,
+        hasJewelcrafting = hasJC,
+        classFile        = classFile or prev.classFile,
+        transmuteCDUntil = txUntil,
+        icyPrismCDUntil  = ipUntil,
+        cdUpdatedAt      = now,
+        lastSeen         = now,
+    }
 end

@@ -1,6 +1,8 @@
 local addonName, NS = ...
 
-function NS.IsAlchemyOpen()
+local jcOpenedThisSession = false
+
+function NS.IsProfessionOpen(profName)
     if not TradeSkillFrame or not TradeSkillFrame:IsShown() then
         return false
     end
@@ -8,18 +10,58 @@ function NS.IsAlchemyOpen()
         return false
     end
     local title = GetTradeSkillLine and GetTradeSkillLine()
-    return title == "Alchemy"
+    if title == "Jewelcrafting" then
+        jcOpenedThisSession = true
+    end
+    return title == (profName or "Alchemy")
+end
+
+function NS.IsAlchemyOpen()
+    return NS.IsProfessionOpen("Alchemy")
+end
+
+function NS.HasJewelcraftingBeenOpened()
+    if jcOpenedThisSession then
+        return true
+    end
+    if NS.IsProfessionOpen("Jewelcrafting") then
+        return true
+    end
+    return false
 end
 
 function NS.GetSharedTransmuteCooldown()
-    -- Check spell cooldowns for known transmute spells (ignoring 1.5s GCD)
     for i = 1, #NS.TRANSMUTES do
-        local start, duration = GetSpellCooldown(NS.TRANSMUTES[i].spellName)
-        if start and duration and start > 0 and duration > 1.5 then
-            local remaining = (start + duration) - GetTime()
-            if remaining > 0 then
-                return true, remaining
+        local r = NS.TRANSMUTES[i]
+        if (r.profession or "Alchemy") == "Alchemy" then
+            local start, duration = GetSpellCooldown(r.spellName)
+            if (not start or start == 0) and r.spellID then
+                start, duration = GetSpellCooldown(r.spellID)
             end
+            if start and duration and start > 0 and duration > 1.5 then
+                local remaining = (start + duration) - GetTime()
+                if remaining > 0 then
+                    return true, remaining
+                end
+            end
+        end
+    end
+    return false, 0
+end
+
+function NS.GetRecipeCooldown(recipe)
+    if not recipe then return false, 0 end
+    if (recipe.profession or "Alchemy") == "Alchemy" then
+        return NS.GetSharedTransmuteCooldown()
+    end
+    local start, duration = GetSpellCooldown(recipe.spellName)
+    if (not start or start == 0) and recipe.spellID then
+        start, duration = GetSpellCooldown(recipe.spellID)
+    end
+    if start and duration and start > 0 and duration > 1.5 then
+        local remaining = (start + duration) - GetTime()
+        if remaining > 0 then
+            return true, remaining
         end
     end
     return false, 0
@@ -35,82 +77,169 @@ function NS.FormatCooldown(seconds)
     return string.format("%dm", mins)
 end
 
-local function FindSkillIndexByName(spellName)
-    if not NS.IsAlchemyOpen() then
-        return nil
-    end
-    local numSkills = GetNumTradeSkills() or 0
-    for i = 1, numSkills do
-        local skillName, skillType = GetTradeSkillInfo(i)
-        if skillType ~= "header" and skillName == spellName then
-            return i
+local function ExpandAllTradeSkillHeaders()
+    if not GetNumTradeSkills or not ExpandTradeSkillSubClass then return end
+    local num = GetNumTradeSkills() or 0
+    for i = num, 1, -1 do
+        local _, skillType, _, isExpanded = GetTradeSkillInfo(i)
+        if skillType == "header" and not isExpanded then
+            ExpandTradeSkillSubClass(i)
         end
     end
-    return nil
 end
 
-function NS.GetTransmuteCraftableCount(recipe)
-    local skillIndex = FindSkillIndexByName(recipe.spellName)
-    if skillIndex then
-        local numReagents = GetTradeSkillNumReagents(skillIndex) or 0
-        if numReagents == 0 then return 0 end
-        local minCrafts = nil
-        for r = 1, numReagents do
-            local _, _, reagentCount, playerReagentCount = GetTradeSkillReagentInfo(skillIndex, r)
-            if not reagentCount or reagentCount <= 0 then
-                return 0
-            end
-            local possible = math.floor((playerReagentCount or 0) / reagentCount)
-            if not minCrafts or possible < minCrafts then
-                minCrafts = possible
-            end
-        end
-        return minCrafts or 0
+local function FindSkillIndexForRecipe(recipe)
+    local prof = recipe and (recipe.profession or "Alchemy") or "Alchemy"
+    if not NS.IsProfessionOpen(prof) or not recipe then
+        return nil
     end
+    ExpandAllTradeSkillHeaders()
+    local numSkills = GetNumTradeSkills() or 0
+    local targetLower = (recipe.spellName or ""):lower()
 
-    -- Fallback bag count for primary reagent when trade skill window isn't open
-    local total = 0
-    for i = 1, #(recipe.reagentIDs or {}) do
-        local itemID = recipe.reagentIDs[i]
-        for bag = 0, 4 do
-            local slots = GetContainerNumSlots(bag) or 0
-            for slot = 1, slots do
-                if GetContainerItemID(bag, slot) == itemID then
-                    local _, count = GetContainerItemInfo(bag, slot)
-                    total = total + (count or 0)
+    -- Pass 1: exact lowercase recipe name match (immune to DBC spellID differences)
+    if targetLower ~= "" then
+        for i = 1, numSkills do
+            local skillName, skillType = GetTradeSkillInfo(i)
+            if skillType ~= "header" and skillName then
+                if skillName:lower() == targetLower then
+                    return i
                 end
             end
         end
     end
-    return total
+
+    -- Pass 2: exact recipe spellID match
+    if recipe.spellID and GetTradeSkillRecipeLink then
+        for i = 1, numSkills do
+            local skillName, skillType = GetTradeSkillInfo(i)
+            if skillType ~= "header" and skillName then
+                local link = GetTradeSkillRecipeLink(i)
+                if link then
+                    local linkSpellID = tonumber(link:match("enchant:(%d+)") or link:match("spell:(%d+)"))
+                    if linkSpellID == recipe.spellID then
+                        return i
+                    end
+                end
+            end
+        end
+    end
+
+    return nil
+end
+
+function NS.GetTransmuteCraftableCount(recipe)
+    if not recipe then return 0 end
+    local prof = recipe.profession or "Alchemy"
+
+    if NS.IsProfessionOpen(prof) then
+        local skillIndex = FindSkillIndexForRecipe(recipe)
+        if skillIndex then
+            local numReagents = GetTradeSkillNumReagents(skillIndex) or 0
+            if numReagents > 0 then
+                local minCrafts = nil
+                for r = 1, numReagents do
+                    local _, _, reagentCount, playerReagentCount = GetTradeSkillReagentInfo(skillIndex, r)
+                    if not reagentCount or reagentCount <= 0 then
+                        return 0
+                    end
+                    local possible = math.floor((playerReagentCount or 0) / reagentCount)
+                    if not minCrafts or possible < minCrafts then
+                        minCrafts = possible
+                    end
+                end
+                return minCrafts or 0
+            end
+        end
+    end
+
+    local reqList = recipe.reagents or {}
+    if #reqList == 0 then return 0 end
+
+    local minCrafts = nil
+    for i = 1, #reqList do
+        local req = reqList[i]
+        local have = GetItemCount(req.id, false) or 0
+        local possible = math.floor(have / (req.count or 1))
+        if not minCrafts or possible < minCrafts then
+            minCrafts = possible
+        end
+    end
+    return minCrafts or 0
+end
+
+local pendingRecipe = nil
+local pendingAttempts = 0
+
+local function ExecuteRecipeAtIndex(recipe, skillIndex)
+    local actualName = select(1, GetTradeSkillInfo(skillIndex)) or recipe.spellName
+    SelectTradeSkill(skillIndex)
+    if TradeSkillFrame_SetSelection then
+        TradeSkillFrame_SetSelection(skillIndex)
+    end
+    if GetTradeSkillSelectionIndex and GetTradeSkillSelectionIndex() ~= skillIndex then
+        SelectTradeSkill(skillIndex)
+    end
+    DoTradeSkill(skillIndex, 1)
+    NS.PrintVerbose(string.format("Crafting 1x %s [index %d]", actualName, skillIndex))
+end
+
+function NS.ProcessPendingRecipe()
+    if not pendingRecipe then return end
+    local recipe = pendingRecipe
+    local prof = recipe.profession or "Alchemy"
+    if not NS.IsProfessionOpen(prof) then
+        pendingAttempts = pendingAttempts + 1
+        if pendingAttempts > 8 then
+            pendingRecipe = nil
+        end
+        return
+    end
+
+    local skillIndex = FindSkillIndexForRecipe(recipe)
+    if not skillIndex then
+        pendingAttempts = pendingAttempts + 1
+        if pendingAttempts > 8 then
+            pendingRecipe = nil
+            NS.Print(recipe.spellName .. " not found in " .. prof .. ".")
+        end
+        return
+    end
+
+    pendingRecipe = nil
+    pendingAttempts = 0
+    ExecuteRecipeAtIndex(recipe, skillIndex)
 end
 
 function NS.TriggerTransmute(recipe)
     if not recipe then return false end
-    local onCD, rem = NS.GetSharedTransmuteCooldown()
+    local prof = recipe.profession or "Alchemy"
+
+    local onCD, rem = NS.GetRecipeCooldown(recipe)
     if onCD then
         NS.Print(recipe.spellName .. " is on cooldown (" .. NS.FormatCooldown(rem) .. " remaining).")
         return false
     end
 
-    if not NS.IsAlchemyOpen() then
-        NS.Print("Open Alchemy first to craft " .. recipe.spellName .. ".")
-        return false
-    end
-
-    local skillIndex = FindSkillIndexByName(recipe.spellName)
-    if not skillIndex then
-        NS.Print("Recipe not found in open Alchemy list: " .. recipe.spellName)
-        return false
-    end
-
     local count = NS.GetTransmuteCraftableCount(recipe)
     if count <= 0 then
-        NS.Print("Insufficient reagents for " .. recipe.spellName .. ".")
+        NS.Print("Missing reagents for " .. recipe.spellName .. ".")
         return false
     end
 
-    DoTradeSkill(skillIndex, 1)
-    NS.PrintVerbose("Crafted 1x " .. recipe.spellName)
+    if not NS.IsProfessionOpen(prof) then
+        pendingRecipe = recipe
+        pendingAttempts = 0
+        CastSpellByName(prof)
+        return true
+    end
+
+    local skillIndex = FindSkillIndexForRecipe(recipe)
+    if not skillIndex then
+        NS.Print(recipe.spellName .. " not found in " .. prof .. ".")
+        return false
+    end
+
+    ExecuteRecipeAtIndex(recipe, skillIndex)
     return true
 end

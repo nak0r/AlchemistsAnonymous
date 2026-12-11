@@ -6,7 +6,7 @@ function NS.RefreshHistoryTab()
     if not logPanel or not logPanel:IsShown() then return end
     local todayC, weekC, allC = NS.GetHistorySummary()
     summaryFS:SetText(string.format(
-        "|cffe6cc80Scarlet Rubies Sent:|r  Today: |cff1eff00%d|r  |  7 Days: |cffffd100%d|r  |  Total: |cffffffff%d|r",
+        "|cffb4b8c2Items Sent:|r  Today: |cff6bd184%d|r  |  7 Days: |cffd9ba66%d|r  |  Total: |cffe6e8ed%d|r",
         todayC, weekC, allC
     ))
 
@@ -17,9 +17,11 @@ function NS.RefreshHistoryTab()
         if e then
             row:Show()
             local dt = date("%Y-%m-%d %H:%M", e.ts or time())
-            row.timeFS:SetText("|cff9d9d9d" .. dt .. "|r")
-            row.altFS:SetText("|cffffd100" .. (e.recipient or "?") .. "|r")
-            row.itemFS:SetText("|cff0070dd" .. (e.item or NS.SCARLET_RUBY_NAME) .. "|r |cff1eff00x" .. tostring(e.amount or 0) .. "|r")
+            row.timeFS:SetText("|cff8e939e" .. dt .. "|r")
+            row.altFS:SetText("|cffd9ba66" .. (e.recipient or "?") .. "|r")
+            local cat = NS.GetCatalogEntry(e.itemID or NS.SCARLET_RUBY_ID)
+            local qHex = NS.QUALITY_COLORS[cat.quality or 1] or "0070DD"
+            row.itemFS:SetText("|cff" .. qHex .. (e.item or NS.SCARLET_RUBY_NAME) .. "|r |cff6bd184x" .. tostring(e.amount or 0) .. "|r")
         else
             row:Hide()
         end
@@ -28,8 +30,8 @@ end
 
 function NS.BuildHistoryTab(parent)
     local panel = CreateFrame("Frame", nil, parent)
-    panel:SetPoint("TOPLEFT", 14, -46)
-    panel:SetPoint("BOTTOMRIGHT", -14, 14)
+    panel:SetPoint("TOPLEFT", 16, -48)
+    panel:SetPoint("BOTTOMRIGHT", -16, 16)
     panel:Hide()
     logPanel = panel
 
@@ -51,9 +53,9 @@ function NS.BuildHistoryTab(parent)
 
     for i = 1, 12 do
         local row = CreateFrame("Frame", nil, panel)
-        row:SetSize(704, 22)
+        row:SetSize(840, 22)
         row:SetPoint("TOPLEFT", 4, -30 - ((i - 1) * 24))
-        NS.ApplyDarkFrameStyle(row, { 0.18, 0.18, 0.22 }, 0.85)
+        NS.ApplyThemedSurface(row, "row")
 
         row.timeFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         row.timeFS:SetPoint("LEFT", 8, 0)

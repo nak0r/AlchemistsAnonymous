@@ -15,26 +15,8 @@ function NS.RecordMailHistory(recipient, itemName, itemID, amount)
 end
 
 function NS.PruneOldHistory()
-    local settings = NS.GetSettings()
-    local days = tonumber(settings.retentionDays) or 30
-    if days <= 0 then return end
-
-    local cutoff = time() - (days * 86400)
-    local node = NS.GetRealmData()
-    local kept = {}
-    local removed = 0
-    for i = 1, #node.history do
-        local entry = node.history[i]
-        if entry.ts and entry.ts >= cutoff then
-            table.insert(kept, entry)
-        else
-            removed = removed + 1
-        end
-    end
-    if removed > 0 then
-        node.history = kept
-        NS.FireCallback("HISTORY_CHANGED")
-    end
+    -- History persists indefinitely until explicitly cleared by the user
+    return
 end
 
 function NS.ClearHistory()

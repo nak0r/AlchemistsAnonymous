@@ -2,6 +2,30 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.24] - 2026-12-11
+
+### Changed
+* **Step 2 Alt Roster Pill Layout (`UI/MainFrame.lua`):**
+  * Widened the per-alt item/stack button (`itemBtn`) inside each `336px` Step 2 roster row by anchoring it dynamically between the character name (`nameFS`, `68px`) and the reorder/delete action buttons (`^ v x`) while collapsing/hiding the unused `cdFS` column, preventing long item and stack labels such as `Frozen Orb x20` from truncating with `...` without widening Step 2 or the `880px` main window.
+  * Enabled `SetWordWrap(false)` on roster row `FontString` elements (`nameFS`, `itemBtn.text`, and `cdFS`) for crisp single-line rendering.
+
+## [0.4.0] - 2026-12
+
+### Added
+* **Quick Transmute Floating Widget (`UI/QuickTransmute.lua`):**
+  * Added a draggable `3x3` Quick Transmute panel (`AlchemistsAnonymousQuickTransmuteFrame`) with optional one-time display on login (`showQuickTransmuteOnLogin`) and `/aa quick` or `/aa qt` toggle support.
+  * Added account-wide cooldown summary and hover tooltips for tracked Alchemists (transmutes) and Jewelcrafters (`Icy Prism`).
+* **Jewelcrafting & Account Cooldown Tracking (`Transmute.lua`, `Roster.lua`):**
+  * Added support for `Icy Prism` (`spellID: 62242`, item `44943`) alongside the 6 Wrath Epic Gem transmutes and 2 Eternal conversions.
+  * Tracked Alchemy and Jewelcrafting profession status, cooldown timestamps (`transmuteCDUntil`, `icyPrismCDUntil`), class colors, and `lastSeen` data per character in `AlchemistsAnonymousDB.realms[realm][faction].knownChars`.
+* **Staged Mail Queue & Popout Details (`Mailer.lua`, `UI/QueuePopout.lua`, `UI/MainFrame.lua`):**
+  * Added a three-column **Batch & Transmute** workflow (**Step 1: Dispatch Item**, **Step 2: Alt Roster**, **Step 3: Mail Queue Report**) with staged queue management (`+ Queue`, `Clear`, `Details >`) and a draggable **Mail Queue Details** popout (`AlchemistsAnonymousQueuePopout`) supporting scroll and right-click removal.
+  * Added per-alt item and stack overrides (left-click item picker, mouse-wheel stack adjustment `1–20`, right-click reset, and `Reset Alts`), batch item requirement calculation, and multi-item bag stock checks.
+  * Added `"Internal mail database error"` queue deferral (moving the affected recipient to the back of the queue) and duplicate `MAIL_SEND_SUCCESS` guards (`sentThisAlt`).
+* **Themes, ElvUI Skin Guarding & History Log (`Init.lua`, `Core.lua`, `UI/Widgets.lua`, `UI/LogTab.lua`, `UI/SettingsTab.lua`):**
+  * Added **Dark Slate (Editorial)** and **Dark Glass (Translucent)** UI themes with runtime theme switching and `_NoElvUISkin` / `skipElvUISkin` guards on custom frames.
+  * Added `/aa clear` and `/aa qt` slash commands, `Allow selecting any item from bags (testing mode)` toggle, and persistent send history logging.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

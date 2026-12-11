@@ -5,11 +5,12 @@ local popupFrame, editBox, titleFS, actionBtn, infoFS, currentMode
 local function BuildPopup()
     if popupFrame then return popupFrame end
 
+    local t = NS.GetActiveTheme()
     local p = CreateFrame("Frame", "AlchemistsAnonymousPopup", UIParent)
     p:SetSize(460, 190)
     p:SetPoint("CENTER", 0, 60)
     p:SetFrameStrata("FULLSCREEN_DIALOG")
-    NS.ApplyDarkFrameStyle(p, { 1.0, 0.82, 0.0 }, 0.98)
+    NS.ApplyThemedSurface(p, "window", t.bgColor, t.accentColor)
     p:Hide()
 
     titleFS = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -17,7 +18,7 @@ local function BuildPopup()
 
     infoFS = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     infoFS:SetPoint("TOPLEFT", 14, -32)
-    infoFS:SetTextColor(0.75, 0.75, 0.78)
+    infoFS:SetTextColor(0.75, 0.77, 0.82)
 
     editBox = NS.CreateDarkEditBox(p, 432, 64, true)
     editBox:SetPoint("TOPLEFT", 14, -52)
@@ -47,17 +48,19 @@ end
 
 NS.RegisterCallback("OPEN_POPUP", function(mode)
     local p = BuildPopup()
+    local t = NS.GetActiveTheme()
+    NS.ApplyThemedSurface(p, "window", t.bgColor, t.accentColor)
     currentMode = mode
     if mode == "export" then
-        titleFS:SetText("|cffffd100Export Alt Roster (AA1 String)|r")
+        titleFS:SetText("|cff" .. t.headerGold .. "Export Alt Roster (AA1 String)|r")
         infoFS:SetText("Copy this string and import it on your master sender account:")
-        local str = NS.ExportAltsString(NS.GetSettings().alchemistsOnly)
+        local str = NS.ExportAltsString(false)
         editBox:SetText(str)
         editBox:SetFocus()
         editBox:HighlightText()
         actionBtn:SetText("Select All")
     else
-        titleFS:SetText("|cffffd100Import Alt Roster String|r")
+        titleFS:SetText("|cff" .. t.headerGold .. "Import Alt Roster String|r")
         infoFS:SetText("Paste an AA1:<Realm>:<Faction>:<Names> string from an alt account:")
         editBox:SetText("")
         editBox:SetFocus()

@@ -1,8 +1,8 @@
 ## Interface: 30300
-## Title: |cffffd100AlchemistsAnonymous|r
-## Notes: Transmute shortcuts and Scarlet Ruby stack mailer for alts.
-## Author: nak0r
-## Version: 0.1.0
+## Title: |cffd9ba66AlchemistsAnonymous|r
+## Notes: WotLK 3.3.5a Batch Alchemist Transmute & Alt Mailer
+## Author: AlchemistsAnonymous
+## Version: 0.4.24
 ## SavedVariables: AlchemistsAnonymousDB
 
 Init.lua
@@ -12,6 +12,8 @@ Mailer.lua
 Transmute.lua
 History.lua
 UI\Widgets.lua
+UI\QueuePopout.lua
+UI\QuickTransmute.lua
 UI\MainFrame.lua
 UI\Popups.lua
 UI\LogTab.lua
