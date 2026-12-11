@@ -2,6 +2,14 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.25] - 2026-12-11
+
+### Changed
+* **Additive Queue Appending (`Mailer.lua`):** Updated `NS.AddSelectedAltsToQueue()` and `EnsureStagedQueueInitialized()` so clicking `+ Queue` appends new selections onto the existing staged queue instead of overwriting prior queued entries for the same recipient.
+* **Bundled Same-Recipient Mail Dispatch (`Mailer.lua`, `UI/QueuePopout.lua`):**
+  * Grouped multiple different items queued for the same recipient into a single mail message rather than sending separate mails per item, attaching all bundled items and formatting a combined subject line.
+  * Updated batch stock calculations, send history recording, and the **Mail Queue Details** popout row/tooltip display to reflect bundled multi-item messages per recipient.
+
 ## [0.4.24] - 2026-12-11
 
 ### Changed

@@ -1,6 +1,6 @@
 # AlchemistsAnonymous
 
-**AlchemistsAnonymous** (`v0.4.24`) is a World of Warcraft 3.3.5a (`Interface: 30300`) addon built to streamline daily Wrath of the Lich King transmute and Jewelcrafting cooldowns, track profession cooldowns across characters on the same realm and faction, and dispatch items from your bags to an alt roster via the mailbox.
+**AlchemistsAnonymous** (`v0.4.25`) is a World of Warcraft 3.3.5a (`Interface: 30300`) addon built to streamline daily Wrath of the Lich King transmute and Jewelcrafting cooldowns, track profession cooldowns across characters on the same realm and faction, and dispatch items from your bags to an alt roster via the mailbox.
 
 ---
 
@@ -14,7 +14,8 @@
 ### 2. Three-Step Mail Queue & Dispatch (`Batch & Transmute`)
 * **Step 1 — Dispatch Item & Default Stack:** Select from transmute/Jewelcrafting catalog items or any mailable bag item (when enabled), view live bag counts, and set the default stack size (`1–20`).
 * **Step 2 — Alt Roster:** Check target alts, adjust per-alt items/quantities without text truncation in the expanded item pill, and add/import/export roster entries.
-* **Step 3 — Mail Queue Report & Popout:** Stage checked alts (`+ Queue`), clear staged recipients (`Clear`), inspect every queued recipient and bag stock status in the **Mail Queue Details** (`Details >`) side popout (with scroll and right-click removal), and start/pause dispatching (`SEND IT!`).
+* **Step 3 — Mail Queue Report & Popout:** Stage checked alts (`+ Queue` adds to the existing queue rather than replacing it), clear staged recipients (`Clear`), inspect every queued recipient and bag stock status in the **Mail Queue Details** (`Details >`) side popout (with scroll and right-click removal), and start/pause dispatching (`SEND IT!`).
+* **Bundled Mail per Alt:** Multiple items queued for the same alt are attached to a single mail with a combined subject line, and the **Mail Queue Details** popout and send history reflect the bundled message.
 * **Stack Assembly & Error Handling:** Splits oversized stacks or merges partial stacks into free general bag slots before attaching to the mail slot, paces sends with a configurable delay (`1.2s` default) after `MAIL_SEND_SUCCESS`, defers recipients to the back of the queue on `"Internal mail database error"`, and provides **`Retry Alt`** and **`Skip Alt`** controls when paused.
 
 ### 3. Quick Transmute Buttons & Floating Widget
@@ -32,12 +33,12 @@
 
 ## Installation
 
-1. Download or extract the `AlchemistsAnonymous` release archive (`AlchemistsAnonymous-v0.4.24.zip`).
+1. Download or extract the `AlchemistsAnonymous` release archive (`AlchemistsAnonymous-v0.4.25.zip`).
 2. Copy the `AlchemistsAnonymous` folder into your World of Warcraft 3.3.5a AddOns directory:
    ```text
    <WoW_Directory>\Interface\AddOns\AlchemistsAnonymous   ```
 3. Ensure `AlchemistsAnonymous.toc` is located directly inside `Interface\AddOns\AlchemistsAnonymous\`.
-4. Launch World of Warcraft (`3.3.5a`) and verify **AlchemistsAnonymous** (`v0.4.24` / `0.4.0`) is enabled in the character-select AddOns menu.
+4. Launch World of Warcraft (`3.3.5a`) and verify **AlchemistsAnonymous** (`v0.4.25`) is enabled in the character-select AddOns menu.
 
 ---
 
