@@ -662,25 +662,43 @@ local function BuildGroupedRecipientEntries(sourceList, defaultItemID, defaultSt
     return out
 end
 
+-- Mail subjects are capped at 64 characters by the client.
+local MAX_SUBJECT_LEN = 64
+
+-- Fills the user's subject template ({item}, {amount}). An empty template falls
+-- back to the first item's name, as the game does when you attach an item by hand.
 local function FormatBundleSubject(fmt, items)
+    fmt = strtrim(fmt or "")
+    local itemText, amountText
     if not items or #items == 0 then
-        return fmt:gsub("{item}", NS.SCARLET_RUBY_NAME):gsub("{amount}", "1")
+        itemText, amountText = NS.SCARLET_RUBY_NAME, "1"
+    elseif #items == 1 then
+        itemText, amountText = items[1].itemName, tostring(items[1].stackSize)
+    else
+        local parts, totalAmt = {}, 0
+        for i = 1, #items do
+            local it = items[i]
+            totalAmt = totalAmt + (tonumber(it.stackSize) or 0)
+            table.insert(parts, string.format("%s x%d", it.itemName, it.stackSize))
+        end
+        itemText, amountText = table.concat(parts, ", "), tostring(totalAmt)
     end
-    if #items == 1 then
-        local first = items[1]
-        return fmt:gsub("{item}", first.itemName):gsub("{amount}", tostring(first.stackSize))
+
+    if fmt == "" then
+        local name = (items and items[1] and items[1].itemName) or NS.SCARLET_RUBY_NAME
+        return name:sub(1, MAX_SUBJECT_LEN)
     end
-    local parts = {}
-    local totalAmt = 0
-    for i = 1, #items do
-        local it = items[i]
-        totalAmt = totalAmt + (tonumber(it.stackSize) or 0)
-        table.insert(parts, string.format("%s x%d", it.itemName, it.stackSize))
+
+    -- Multi-item lists already carry per-item counts, so drop a trailing " x{amount}"
+    if items and #items > 1 then
+        fmt = fmt:gsub("{item} x{amount}", "{item}")
     end
-    local combinedItems = table.concat(parts, ", ")
-    local subj = fmt:gsub("{item}", combinedItems):gsub("{amount}", tostring(totalAmt))
-    if #subj > 64 then
-        subj = combinedItems:sub(1, 64)
+
+    -- Function replacements so a "%" in item names or the template can't break gsub
+    local subj = fmt:gsub("{item}", function() return itemText end)
+    subj = subj:gsub("{amount}", function() return amountText end)
+    if #subj > MAX_SUBJECT_LEN then
+        subj = subj:sub(1, MAX_SUBJECT_LEN)
     end
     return subj
 end
@@ -1187,7 +1205,7 @@ local function StepDispatch()
         return
     end
 
-    local fmt = settings.mailSubjectFmt or "{item} x{amount}"
+    local fmt = settings.mailSubjectFmt or NS.DEFAULT_SETTINGS.mailSubjectFmt
     local subj = FormatBundleSubject(fmt, bundle)
     if SendMailSubjectEditBox then
         SendMailSubjectEditBox:SetText(subj)

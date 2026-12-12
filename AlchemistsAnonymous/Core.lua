@@ -24,8 +24,17 @@ end
 
 function NS.GetSettings()
     AlchemistsAnonymousDB = AlchemistsAnonymousDB or {}
-    AlchemistsAnonymousDB.settings = DeepCopyDefaults(NS.DEFAULT_SETTINGS, AlchemistsAnonymousDB.settings)
-    return AlchemistsAnonymousDB.settings
+    local s = DeepCopyDefaults(NS.DEFAULT_SETTINGS, AlchemistsAnonymousDB.settings)
+    AlchemistsAnonymousDB.settings = s
+    -- One-time fix: 0.1.0 saved "Scarlet Ruby x{amount}" as the subject, which hard-codes
+    -- the item name. Later defaults never replaced it because saved values win.
+    if not s.subjectFmtMigrated then
+        if s.mailSubjectFmt == "Scarlet Ruby x{amount}" then
+            s.mailSubjectFmt = NS.DEFAULT_SETTINGS.mailSubjectFmt
+        end
+        s.subjectFmtMigrated = true
+    end
+    return s
 end
 
 function NS.GetActiveTheme()

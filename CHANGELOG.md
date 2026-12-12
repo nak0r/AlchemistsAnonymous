@@ -2,6 +2,15 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.29] - 2026-12-12
+
+### Added
+* **Batch Mail Subject (`UI/SettingsTab.lua`, `Mailer.lua`):** Settings has a subject box for batch mails using `{item}` and `{amount}` (default `{item} x{amount}`). Leave it empty to use just the item name.
+
+### Fixed
+* **Wrong Item in Subject (`Core.lua`):** Mail subjects said "Scarlet Ruby" whatever was sent, because a subject saved by 0.1.0 had the name built in. That old value is now reset once to `{item} x{amount}`.
+* **Multi-item Subjects (`Mailer.lua`):** Bundled mails no longer repeat the total after the per-item counts (e.g. `Scarlet Ruby x5, Autumn's Glow x3`, not `... x3 x8`).
+
 ## [0.4.28] - 2026-12-12
 
 ### Added

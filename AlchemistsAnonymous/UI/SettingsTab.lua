@@ -1,6 +1,7 @@
 local addonName, NS = ...
 
 local settingsPanel, delayValueFS, themeBtn, boxes = nil, nil, nil, {}
+local subjectBox
 
 -- Alt roster manager (right column): every alt with Sync and x (remove)
 local ROSTER_ROWS = 14
@@ -103,6 +104,7 @@ function NS.RefreshSettingsTab()
     if boxes.showQuickTransmuteOnLogin then boxes.showQuickTransmuteOnLogin:SetChecked(s.showQuickTransmuteOnLogin and true or false) end
     if boxes.autoDisableSent then boxes.autoDisableSent:SetChecked(s.autoDisableSent and true or false) end
     if boxes.autoSkipOnFail then boxes.autoSkipOnFail:SetChecked(s.autoSkipOnFail and true or false) end
+    if subjectBox and not subjectBox:HasFocus() then subjectBox:SetText(s.mailSubjectFmt or "") end
     RefreshRosterList()
     RefreshSyncSection()
 end
@@ -197,6 +199,30 @@ function NS.BuildSettingsTab(parent)
     btnExpStr:SetScript("OnClick", function()
         NS.FireCallback("OPEN_POPUP", "export")
     end)
+
+    -- Batch mail subject template
+    local subjectLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    subjectLbl:SetPoint("TOPLEFT", 12, -296)
+    subjectLbl:SetText("|cffb4b8c2Batch Mail Subject:|r")
+
+    subjectBox = NS.CreateDarkEditBox(panel, 362, 22, false)
+    subjectBox:SetPoint("TOPLEFT", 12, -314)
+    subjectBox:SetMaxLetters(64)
+    subjectBox:SetScript("OnTextChanged", function(self, userInput)
+        if userInput then NS.GetSettings().mailSubjectFmt = self:GetText() end
+    end)
+    subjectBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    subjectBox:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Batch Mail Subject", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("{item} becomes the item name, {amount} the stack size. Mails with several items list each one (e.g. \"Scarlet Ruby x5, Autumn's Glow x3\") and {amount} is the total. Leave empty to use just the item name.", 0.78, 0.80, 0.85, true)
+        GameTooltip:Show()
+    end)
+    subjectBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local subjectHint = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    subjectHint:SetPoint("TOPLEFT", subjectBox, "BOTTOMLEFT", 2, -4)
+    subjectHint:SetText("|cff8e939eUse {item} and {amount}. Empty = item name only.|r")
 
     -- Alt Roster manager (right column)
     local rosterLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
