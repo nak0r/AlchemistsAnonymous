@@ -198,6 +198,12 @@ function NS.SetAltStackSize(index, stackSize)
     NS.FireCallback("ROSTER_CHANGED")
 end
 
+-- Returns the alt's custom item override, or nil when overrides are disabled.
+function NS.GetAltItemOverride(entry)
+    if not NS.ALLOW_ALT_ITEM_OVERRIDE or not entry then return nil end
+    return entry.itemID
+end
+
 function NS.ClearAllAltOverrides()
     local node = NS.GetRealmData()
     for i = 1, #node.roster do
@@ -210,7 +216,7 @@ end
 function NS.HasAnyAltOverrides()
     local node = NS.GetRealmData()
     for i = 1, #node.roster do
-        if node.roster[i].itemID ~= nil or node.roster[i].stackSize ~= nil then
+        if NS.GetAltItemOverride(node.roster[i]) ~= nil or node.roster[i].stackSize ~= nil then
             return true
         end
     end
@@ -261,9 +267,9 @@ function NS.GetActiveAlts()
                 index = i,
                 name = entry.name,
                 source = entry.source,
-                itemID = entry.itemID or defaultItemID,
+                itemID = NS.GetAltItemOverride(entry) or defaultItemID,
                 stackSize = entry.stackSize or defaultStack,
-                isCustom = (entry.itemID ~= nil or entry.stackSize ~= nil),
+                isCustom = (NS.GetAltItemOverride(entry) ~= nil or entry.stackSize ~= nil),
             })
         end
     end
@@ -525,8 +531,14 @@ function NS.GetAccountCooldownSummary()
         end
     end
 
-    table.sort(txAlts, function(a, b) return a.name:lower() < b.name:lower() end)
-    table.sort(ipAlts, function(a, b) return a.name:lower() < b.name:lower() end)
+    -- Ready alts first, then least cooldown remaining; ties alphabetical
+    local function ByCooldown(a, b)
+        local ra, rb = a.onCD and a.rem or 0, b.onCD and b.rem or 0
+        if ra ~= rb then return ra < rb end
+        return a.name:lower() < b.name:lower()
+    end
+    table.sort(txAlts, ByCooldown)
+    table.sort(ipAlts, ByCooldown)
 
     return {
         txReady = txReadyCount,

@@ -10,16 +10,17 @@ local rosterRows = {}
 local rosterOffset = 0
 local stepBadges = {}
 
-local cdLabel, rosterBoxScrollLabel
-local itemSelectBtn, itemSelectIcon, itemSelectNameFS, itemSelectCountFS
+local cdLabel, rosterBoxScrollLabel, stockWarnFrame
 local stackValueText, stackDecBtn, stackIncBtn
 local addEditBox, clearOverridesBtn, selectAllCheck
 local addSelectedQueueBtn, clearQueueBtn, queueDetailsBtn, qRecipientsValFS, qItemsValFS, qStockValFS, qStatusValFS, qFooterFS
+local qStockHover
+local qStockShortItems = {}
 local sendBtn, retryBtn, skipBtn
 local itemPickerMenu, itemPickerRows, itemPickerTargetAltIndex, itemPickerOffset = nil, {}, nil, 0
 local currentTabKey = "batch"
 
-local DISPATCH_VISIBLE_ROWS = 6
+local DISPATCH_VISIBLE_ROWS = 7
 local ROSTER_VISIBLE_ROWS = 7
 
 local function UpdateTabStyles()
@@ -72,7 +73,6 @@ end
 local function AddAccountCooldownTooltip(owner, labelTitle, entries, emptyMsg)
     if not owner then return end
     GameTooltip:SetOwner(owner, "ANCHOR_TOP")
-    GameTooltip:AddLine(labelTitle, 0.92, 0.84, 0.52)
     if not entries or #entries == 0 then
         GameTooltip:AddLine(emptyMsg or "No tracked alts on this account yet.", 0.65, 0.68, 0.74)
     else
@@ -80,9 +80,9 @@ local function AddAccountCooldownTooltip(owner, labelTitle, entries, emptyMsg)
             local e = entries[i]
             local cHex = (e.classFile and NS.CLASS_COLORS and NS.CLASS_COLORS[e.classFile]) or "E6E8ED"
             local statusStr = e.onCD
-                and ("|cffe56666CD (" .. NS.FormatCooldown(e.rem) .. ")|r")
+                and ("|cffe56666" .. NS.FormatCooldown(e.rem) .. "|r")
                 or "|cff6bd184Ready|r"
-            GameTooltip:AddLine(string.format("|cff%s%s|r: %s", cHex, e.name, statusStr), 0.85, 0.88, 0.92)
+            GameTooltip:AddDoubleLine(string.format("|cff%s%s|r", cHex, e.name), statusStr, 0.85, 0.88, 0.92, 0.85, 0.88, 0.92)
         end
     end
     GameTooltip:Show()
@@ -192,24 +192,6 @@ local function RefreshDispatchStep()
     local settings = NS.GetSettings()
     local defaultItemID = settings.dispatchItemID or NS.SCARLET_RUBY_ID
     local defaultStack = tonumber(settings.stackSize) or 5
-    local defaultCat = NS.GetCatalogEntry(defaultItemID)
-    local defaultQHex = NS.QUALITY_COLORS[defaultCat.quality or 1] or "FFFFFF"
-    local available = NS.GetItemBagCount(defaultItemID)
-
-    if itemSelectBtn then
-        itemSelectBtn:SetFlatBorderColor(t.accentColor[1], t.accentColor[2], t.accentColor[3], 0.90)
-    end
-    if itemSelectIcon then
-        local tex = GetItemIcon(defaultItemID) or defaultCat.icon or "Interface\Icons\INV_Misc_Gem_Ruby_02"
-        itemSelectIcon:SetTexture(tex)
-    end
-    if itemSelectNameFS then
-        itemSelectNameFS:SetText("|cff" .. defaultQHex .. defaultCat.name .. "|r")
-    end
-    if itemSelectCountFS then
-        local cntCol = available > 0 and "|cff6bd184" or "|cffe56666"
-        itemSelectCountFS:SetText(string.format("%s(%d in bags)|r", cntCol, available))
-    end
 
     local items = NS.GetAvailableDispatchItems()
     local maxOffset = math.max(0, #items - DISPATCH_VISIBLE_ROWS)
@@ -234,8 +216,13 @@ local function RefreshDispatchStep()
             row.cntFS:SetText(string.format("%s(%d)|r", cntCol, item.count))
 
             row:SetScript("OnClick", function()
-                NS.SelectDispatchItem(item.id)
+                if not NS.SelectDispatchItemFromCursor() then
+                    NS.SelectDispatchItem(item.id)
+                end
                 RefreshAllBatchViews()
+            end)
+            row:SetScript("OnReceiveDrag", function()
+                if NS.SelectDispatchItemFromCursor() then RefreshAllBatchViews() end
             end)
             row:SetScript("OnEnter", function(self)
                 local curT = NS.GetActiveTheme()
@@ -293,14 +280,25 @@ local function RefreshRosterStep()
             row.nameFS:SetText(nameColor .. entry.name .. "|r")
 
             -- Per-alt item & stack badge
-            local effItemID = entry.itemID or defaultItemID
+            local itemOverride = NS.GetAltItemOverride(entry)
+            local effItemID = itemOverride or defaultItemID
             local effStack = tonumber(entry.stackSize) or defaultStack
             local effCat = NS.GetCatalogEntry(effItemID)
             local effIcon = GetItemIcon(effItemID) or effCat.icon or "Interface\Icons\INV_Misc_Gem_Ruby_02"
-            local isCustom = (entry.itemID ~= nil or entry.stackSize ~= nil)
+            local isCustom = (itemOverride ~= nil or entry.stackSize ~= nil)
 
             row.itemBtn.icon:SetTexture(effIcon)
-            if isCustom then
+            if not NS.ALLOW_ALT_ITEM_OVERRIDE then
+                -- Step 2 mirrors the Step 1 item; only the stack size is per-alt.
+                local qHex = NS.QUALITY_COLORS[effCat.quality or 1] or "FFFFFF"
+                local stackHex = (entry.stackSize ~= nil) and "8cf0a4" or "8e939e"
+                row.itemBtn.text:SetText(string.format("|cff%s%s|r |cff%sx%d|r", qHex, effCat.name, stackHex, effStack))
+                if isCustom then
+                    row.itemBtn:SetFlatBorderColor(t.accentColor[1], t.accentColor[2], t.accentColor[3], 0.85)
+                else
+                    row.itemBtn:SetFlatBorderColor(t.subBorder[1], t.subBorder[2], t.subBorder[3], 0.70)
+                end
+            elseif isCustom then
                 local qHex = NS.QUALITY_COLORS[effCat.quality or 1] or "FFFFFF"
                 row.itemBtn.text:SetText(string.format("|cff%s%s|r |cff8cf0a4x%d|r", qHex, effCat.name, effStack))
                 row.itemBtn:SetFlatBorderColor(t.accentColor[1], t.accentColor[2], t.accentColor[3], 0.85)
@@ -311,9 +309,13 @@ local function RefreshRosterStep()
 
             row.itemBtn:SetScript("OnClick", function(self, mouseBtn)
                 if mouseBtn == "RightButton" then
-                    NS.SetAltDispatchItem(rosterIdx, nil, nil)
+                    if NS.ALLOW_ALT_ITEM_OVERRIDE then
+                        NS.SetAltDispatchItem(rosterIdx, nil, nil)
+                    else
+                        NS.SetAltStackSize(rosterIdx, nil)
+                    end
                     RefreshAllBatchViews()
-                else
+                elseif NS.ALLOW_ALT_ITEM_OVERRIDE then
                     ToggleItemPickerMenu(self, rosterIdx)
                 end
             end)
@@ -330,7 +332,9 @@ local function RefreshRosterStep()
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
                 GameTooltip:AddLine(entry.name .. " — Mail Assignment", 0.92, 0.84, 0.52)
                 GameTooltip:AddLine(string.format("Item: %s (x%d)", effCat.name, effStack), 0.85, 0.88, 0.92)
-                GameTooltip:AddLine("Left-click: choose custom item", 0.42, 0.85, 0.52)
+                if NS.ALLOW_ALT_ITEM_OVERRIDE then
+                    GameTooltip:AddLine("Left-click: choose custom item", 0.42, 0.85, 0.52)
+                end
                 GameTooltip:AddLine("Mouse wheel: adjust quantity (1-20)", 0.78, 0.80, 0.85)
                 if isCustom then
                     GameTooltip:AddLine("Right-click: reset to Default", 0.90, 0.55, 0.45)
@@ -392,16 +396,22 @@ local function RefreshRosterStep()
                 NS.RemoveAltFromRoster(rosterIdx)
                 RefreshAllBatchViews()
             end)
-            row.downBtn:SetScript("OnClick", function()
-                NS.MoveAlt(rosterIdx, 1)
-                RefreshAllBatchViews()
-            end)
-            row.upBtn:SetScript("OnClick", function()
-                NS.MoveAlt(rosterIdx, -1)
-                RefreshAllBatchViews()
-            end)
         else
             row:Hide()
+        end
+    end
+
+    if stockWarnFrame then
+        local sh = NS.GetRosterStockShortage and NS.GetRosterStockShortage()
+        if sh and sh.short > 0 then
+            stockWarnFrame.data = sh
+            stockWarnFrame.text:SetText(string.format("|cffe56666Short %d|r", sh.short))
+            stockWarnFrame:SetWidth(math.ceil(stockWarnFrame.text:GetStringWidth()) + 26)
+            stockWarnFrame:Show()
+        else
+            stockWarnFrame.data = nil
+            stockWarnFrame:Hide()
+            if GameTooltip:GetOwner() == stockWarnFrame then GameTooltip:Hide() end
         end
     end
 
@@ -499,12 +509,22 @@ local function RefreshQueueReportStep()
     end
 
     if qStockValFS then
+        qStockShortItems = {}
         if report.queuedCount == 0 then
-            qStockValFS:SetText("|cff8e939e—|r")
+            qStockValFS:SetText("")
         elseif report.allStockOk then
-            qStockValFS:SetText(string.format("|cff6bd184%d / %d (OK)|r", report.totalAvailable, report.totalNeeded))
+            qStockValFS:SetText("|cff6bd184Stock OK|r")
         else
-            qStockValFS:SetText(string.format("|cffe56666%d / %d (Short)|r", report.totalAvailable, report.totalNeeded))
+            for i = 1, #report.breakdown do
+                local b = report.breakdown[i]
+                if not b.ok then
+                    table.insert(qStockShortItems, b)
+                end
+            end
+            qStockValFS:SetText("|cffe56666LOW STOCK|r")
+        end
+        if qStockHover then
+            qStockHover:SetWidth(math.max(1, qStockValFS:GetStringWidth()))
         end
     end
 
@@ -513,6 +533,8 @@ local function RefreshQueueReportStep()
             local canStart, reason = NS.CanStartBatch()
             if canStart then
                 qStatusValFS:SetText("|cff6bd184Ready to dispatch|r")
+            elseif reason == NS.LOW_STOCK_REASON then
+                qStatusValFS:SetText("|cffe56666" .. reason .. "|r")
             else
                 qStatusValFS:SetText("|cffd9ba66" .. reason .. "|r")
             end
@@ -531,7 +553,7 @@ local function RefreshQueueReportStep()
             sendBtn:SetText(string.format("SEND IT! (%d Alt%s)", report.queuedCount, report.queuedCount == 1 and "" or "s"))
         else
             sendBtn:Disable()
-            sendBtn:SetText(reason)
+            sendBtn:SetText(reason == NS.LOW_STOCK_REASON and "LOW STOCK" or reason)
         end
         retryBtn:Hide()
         skipBtn:Hide()
@@ -750,11 +772,11 @@ local function CreateStepHeader(parent, stepNum, titleText, subtitleText)
     table.insert(stepBadges, badge)
 
     local hTitle = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    hTitle:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, 1)
+    hTitle:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, 2)
     hTitle:SetText("|cff" .. t.headerGold .. titleText .. "|r")
 
     local hSub = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    hSub:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, -11)
+    hSub:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, -13)
     hSub:SetText("|cff8e939e" .. subtitleText .. "|r")
 end
 
@@ -977,43 +999,34 @@ local function BuildMainFrame()
     NS.ApplyThemedSurface(step1Box, "panel")
     CreateStepHeader(step1Box, 1, "STEP 1: DISPATCH ITEM", "SELECT ITEM & DEFAULT STACK")
 
-    itemSelectBtn = CreateFrame("Button", nil, step1Box)
-    itemSelectBtn:SetSize(216, 24)
-    itemSelectBtn:SetPoint("TOPLEFT", 10, -38)
-    NS.ApplyThemedSurface(itemSelectBtn, "input")
-
-    itemSelectIcon = itemSelectBtn:CreateTexture(nil, "ARTWORK")
-    itemSelectIcon:SetSize(15, 15)
-    itemSelectIcon:SetPoint("LEFT", 6, 0)
-    itemSelectIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    itemSelectIcon:SetTexture("Interface\Icons\INV_Misc_Gem_Ruby_02")
-
-    itemSelectNameFS = itemSelectBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    itemSelectNameFS:SetPoint("LEFT", itemSelectIcon, "RIGHT", 5, 0)
-    itemSelectNameFS:SetWidth(116)
-    itemSelectNameFS:SetJustifyH("LEFT")
-
-    itemSelectCountFS = itemSelectBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    itemSelectCountFS:SetPoint("RIGHT", -6, 0)
-
-    itemSelectBtn:SetScript("OnClick", function(self)
-        ToggleItemPickerMenu(self, nil)
-    end)
-    itemSelectBtn:SetScript("OnMouseWheel", function(self, delta)
-        NS.CycleDispatchItem(-delta)
-        RefreshAllBatchViews()
-    end)
-    itemSelectBtn:EnableMouseWheel(true)
+    -- Drag-and-drop: dropping a bag item anywhere on Step 1 sets the dispatch item
+    local function OnDispatchDrop()
+        if NS.SelectDispatchItemFromCursor() then RefreshAllBatchViews() end
+    end
+    step1Box:EnableMouse(true)
+    step1Box:SetScript("OnReceiveDrag", OnDispatchDrop)
+    step1Box:SetScript("OnMouseUp", OnDispatchDrop)
 
     local listContainer = CreateFrame("Frame", nil, step1Box)
-    listContainer:SetSize(216, 158)
-    listContainer:SetPoint("TOPLEFT", 10, -66)
+    listContainer:SetSize(216, 183)
+    listContainer:SetPoint("TOPLEFT", 10, -38)
     listContainer:EnableMouseWheel(true)
     listContainer:SetScript("OnMouseWheel", function(self, delta)
         dispatchListOffset = dispatchListOffset - delta
         RefreshDispatchStep()
     end)
     NS.ApplyThemedSurface(listContainer, "input")
+    listContainer:EnableMouse(true)
+    listContainer:SetScript("OnReceiveDrag", OnDispatchDrop)
+    listContainer:SetScript("OnMouseUp", OnDispatchDrop)
+    listContainer:SetScript("OnEnter", function(self)
+        if CursorHasItem() then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Drop to set Dispatch Item", 0.92, 0.84, 0.52)
+            GameTooltip:Show()
+        end
+    end)
+    listContainer:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     for i = 1, DISPATCH_VISIBLE_ROWS do
         local row = CreateFrame("Button", nil, listContainer)
@@ -1093,6 +1106,34 @@ local function BuildMainFrame()
         RefreshRosterStep()
     end)
 
+    -- Stock warning badge (top-right): shown when checked alts need more of the Step 1 item than is in bags
+    stockWarnFrame = CreateFrame("Frame", nil, step2Box)
+    stockWarnFrame:SetSize(70, 18)
+    stockWarnFrame:SetPoint("TOPRIGHT", -10, -10)
+    stockWarnFrame:EnableMouse(true)
+    NS.ApplyThemedSurface(stockWarnFrame, "custom", { 0.45, 0.12, 0.12, 0.55 }, { 0.85, 0.42, 0.42, 0.95 })
+    stockWarnFrame.icon = stockWarnFrame:CreateTexture(nil, "ARTWORK")
+    stockWarnFrame.icon:SetSize(12, 12)
+    stockWarnFrame.icon:SetPoint("LEFT", 5, 0)
+    stockWarnFrame.icon:SetTexture("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew")
+    stockWarnFrame.text = stockWarnFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    stockWarnFrame.text:SetPoint("LEFT", stockWarnFrame.icon, "RIGHT", 3, 0)
+    stockWarnFrame.text:SetWordWrap(false)
+    stockWarnFrame:SetScript("OnEnter", function(self)
+        local d = self.data
+        if not d then return end
+        local qHex = NS.QUALITY_COLORS[d.quality or 1] or "FFFFFF"
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Stock Warning", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("Item: |cff" .. qHex .. d.itemName .. "|r", 0.85, 0.88, 0.92)
+        GameTooltip:AddLine(string.format("Needed: %d (%d checked alt%s)", d.needed, d.altCount, d.altCount == 1 and "" or "s"), 0.85, 0.88, 0.92)
+        GameTooltip:AddLine(string.format("In bags: %d", d.have), 0.85, 0.88, 0.92)
+        GameTooltip:AddLine(string.format("Short: %d", d.short), 0.90, 0.40, 0.40)
+        GameTooltip:Show()
+    end)
+    stockWarnFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    stockWarnFrame:Hide()
+
     rosterBoxScrollLabel = step2Box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     rosterBoxScrollLabel:SetPoint("BOTTOM", 0, 35)
     rosterBoxScrollLabel:SetJustifyH("CENTER")
@@ -1134,22 +1175,6 @@ local function BuildMainFrame()
         delFS:SetText("|cffd96b6bx|r")
         row.delBtn = delBtn
 
-        local downBtn = CreateFrame("Button", nil, row)
-        downBtn:SetSize(14, 16)
-        downBtn:SetPoint("RIGHT", delBtn, "LEFT", -1, 0)
-        local downFS = downBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        downFS:SetPoint("CENTER")
-        downFS:SetText("|cff8e939ev|r")
-        row.downBtn = downBtn
-
-        local upBtn = CreateFrame("Button", nil, row)
-        upBtn:SetSize(14, 16)
-        upBtn:SetPoint("RIGHT", downBtn, "LEFT", -1, 0)
-        local upFS = upBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        upFS:SetPoint("CENTER")
-        upFS:SetText("|cff8e939e^|r")
-        row.upBtn = upBtn
-
         local nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         nameFS:SetPoint("LEFT", chk, "RIGHT", 5, 0)
         nameFS:SetWidth(68)
@@ -1159,7 +1184,7 @@ local function BuildMainFrame()
 
         local itemBtn = CreateFrame("Button", nil, row)
         itemBtn:SetPoint("LEFT", nameFS, "RIGHT", 3, 0)
-        itemBtn:SetPoint("RIGHT", upBtn, "LEFT", -4, 0)
+        itemBtn:SetPoint("RIGHT", delBtn, "LEFT", -4, 0)
         itemBtn:SetHeight(18)
         itemBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         itemBtn:EnableMouseWheel(true)
@@ -1317,14 +1342,33 @@ local function BuildMainFrame()
     div2:SetSize(188, 1)
     div2:SetPoint("TOPLEFT", 8, -80)
 
-    local r3Lbl = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    r3Lbl:SetPoint("TOPLEFT", 8, -85)
-    r3Lbl:SetText("|cff8e939eBag Stock:|r")
-
     qStockValFS = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    qStockValFS:SetPoint("TOPRIGHT", -8, -85)
-    qStockValFS:SetWidth(128)
-    qStockValFS:SetJustifyH("RIGHT")
+    qStockValFS:SetPoint("TOPLEFT", 8, -85)
+    qStockValFS:SetJustifyH("LEFT")
+
+    -- Hover area over the stock text: lists each short item when LOW STOCK
+    qStockHover = CreateFrame("Frame", nil, reportCard)
+    qStockHover:SetPoint("TOPLEFT", qStockValFS, "TOPLEFT", 0, 2)
+    qStockHover:SetHeight(16)
+    qStockHover:SetWidth(1)
+    qStockHover:EnableMouse(true)
+    qStockHover:SetScript("OnEnter", function(self)
+        if not qStockShortItems or #qStockShortItems == 0 then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        for i = 1, #qStockShortItems do
+            local b = qStockShortItems[i]
+            local qHex = NS.QUALITY_COLORS[b.quality or 1] or "FFFFFF"
+            GameTooltip:AddDoubleLine(
+                string.format("|cff%s%s|r", qHex, b.name),
+                string.format("|cffe6e8ed%d / %d|r |cffe56666(-%d)|r", b.have, b.needed, b.needed - b.have),
+                1, 1, 1, 1, 1, 1)
+        end
+        GameTooltip:AddLine("Have / needed (short)", 0.56, 0.58, 0.62)
+        GameTooltip:Show()
+    end)
+    qStockHover:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
 
     local r4Lbl = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     r4Lbl:SetPoint("TOPLEFT", 8, -103)
