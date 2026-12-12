@@ -90,12 +90,12 @@ function NS.RecordCurrentCharacter()
         finalJC = finalJC or prev.hasJewelcrafting or false
     end
 
-    node.knownChars[norm] = {
-        hasAlchemy       = finalAlch,
-        hasJewelcrafting = finalJC,
-        classFile        = classFile or prev.classFile,
-        lastSeen         = time(),
-    }
+    -- Update in place so saved cooldowns (transmuteCDUntil etc.) survive
+    prev.hasAlchemy       = finalAlch
+    prev.hasJewelcrafting = finalJC
+    prev.classFile        = classFile or prev.classFile
+    prev.lastSeen         = time()
+    node.knownChars[norm] = prev
     NS.FireCallback("ROSTER_CHANGED")
 end
 
@@ -613,42 +613,38 @@ function NS.SyncCurrentCharacterCooldowns()
     local txUntil = tonumber(prev.transmuteCDUntil) or 0
     local ipUntil = tonumber(prev.icyPrismCDUntil) or 0
 
-    if NS.GetSharedTransmuteCooldown then
-        local txOnCD, txRem = NS.GetSharedTransmuteCooldown()
-        if txOnCD and txRem and txRem > 0 then
-            hasAlch = true
-            txUntil = now + txRem
-        elseif txUntil > 0 and txUntil <= now then
-            txUntil = 0
+    local ipRecipe, txRecipe = nil, nil
+    for i = 1, #(NS.TRANSMUTES or {}) do
+        local r = NS.TRANSMUTES[i]
+        if r.key == "icyprism" then
+            ipRecipe = r
+        elseif not txRecipe and (r.profession or "Alchemy") == "Alchemy" then
+            txRecipe = r
         end
     end
 
-    if NS.GetRecipeCooldown and NS.TRANSMUTES then
-        local ipRecipe = nil
-        for i = 1, #NS.TRANSMUTES do
-            if NS.TRANSMUTES[i].key == "icyprism" then
-                ipRecipe = NS.TRANSMUTES[i]
-                break
-            end
-        end
-        if ipRecipe then
-            local ipOnCD, ipRem = NS.GetRecipeCooldown(ipRecipe)
-            if ipOnCD and ipRem and ipRem > 0 then
-                hasJC = true
-                ipUntil = now + ipRem
-            elseif ipUntil > 0 and ipUntil <= now then
-                ipUntil = 0
-            end
-        end
+    -- Live state wins; a confirmed "ready" (tradeskill window open) clears the
+    -- saved time; otherwise the saved time is kept until it expires.
+    local function Resolve(recipe, untilTs)
+        if not recipe or not NS.GetLiveRecipeCooldown then return untilTs, false end
+        local onCD, rem, auth = NS.GetLiveRecipeCooldown(recipe)
+        if onCD and rem > 0 then return now + rem, true end
+        if auth or untilTs <= now then return 0, false end
+        return untilTs, false
     end
 
-    node.knownChars[norm] = {
-        hasAlchemy       = hasAlch,
-        hasJewelcrafting = hasJC,
-        classFile        = classFile or prev.classFile,
-        transmuteCDUntil = txUntil,
-        icyPrismCDUntil  = ipUntil,
-        cdUpdatedAt      = now,
-        lastSeen         = now,
-    }
+    local txLive, ipLive
+    txUntil, txLive = Resolve(txRecipe, txUntil)
+    ipUntil, ipLive = Resolve(ipRecipe, ipUntil)
+    if txLive then hasAlch = true end
+    if ipLive then hasJC = true end
+
+    prev.hasAlchemy       = hasAlch
+    prev.hasJewelcrafting = hasJC
+    prev.classFile        = classFile or prev.classFile
+    prev.transmuteCDUntil = txUntil
+    prev.icyPrismCDUntil  = ipUntil
+    prev.cdUpdatedAt      = now
+    prev.lastSeen         = now
+    node.knownChars[norm] = prev
 end
