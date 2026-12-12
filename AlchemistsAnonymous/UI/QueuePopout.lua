@@ -4,9 +4,13 @@ local popoutFrame, subtitleFS, footerFS, scrollHintFS, popoutClearBtn
 local detailRows = {}
 local detailOffset = 0
 local VISIBLE_ROWS = 8
-local MAX_ITEM_SLOTS = 6
+local MAX_ITEM_SLOTS = 12 -- matches the 12-attachment mail limit
 local LIST_PAD = 6
-local ROW_GAP = 4
+local ROW_GAP = 3
+local ROW_WIDTH = 300
+local SB_WIDTH = 6
+local SB_INSET = 4
+local scrollBar
 local RefreshQueuePopout
 
 local function GetEntryItems(entry)
@@ -39,7 +43,7 @@ local function GetEntryItems(entry)
 end
 
 local function GetEntryRowHeight(entry)
-    return 24 + (math.min(#GetEntryItems(entry), MAX_ITEM_SLOTS) * 16)
+    return 22 + (math.min(#GetEntryItems(entry), MAX_ITEM_SLOTS) * 16)
 end
 
 local function RemoveSingleQueuedItem(recipientName, itemID)
@@ -76,6 +80,8 @@ RefreshQueuePopout = function()
     end
     if detailOffset > maxOffset then detailOffset = maxOffset end
     if detailOffset < 0 then detailOffset = 0 end
+    local scrollable = maxOffset > 0
+    local rowWidth = scrollable and (ROW_WIDTH - SB_WIDTH - SB_INSET) or ROW_WIDTH
 
     if subtitleFS then
         if report.isRunning then
@@ -109,6 +115,7 @@ RefreshQueuePopout = function()
             row:SetPoint("TOPLEFT", prevRow, "BOTTOMLEFT", 0, -ROW_GAP)
         end
         prevRow = row
+        row:SetWidth(rowWidth)
 
         if entry then
             row:Show()
@@ -197,8 +204,8 @@ RefreshQueuePopout = function()
                 end
                 local cdInfo = NS.GetCharacterCooldowns and NS.GetCharacterCooldowns(entry.name)
                 if cdInfo and cdInfo.hasData then
-                    local txStr = cdInfo.transmuteOnCD and NS.FormatCooldown(cdInfo.transmuteRem) or "Ready"
-                    local ipStr = cdInfo.icyPrismOnCD and NS.FormatCooldown(cdInfo.icyPrismRem) or "Ready"
+                    local txStr = cdInfo.transmuteOnCD and NS.FormatCooldown(cdInfo.transmuteRem) or (cdInfo.transmuteUnverified and "Ready?" or "Ready")
+                    local ipStr = cdInfo.icyPrismOnCD and NS.FormatCooldown(cdInfo.icyPrismRem) or (cdInfo.icyPrismUnverified and "Ready?" or "Ready")
                     GameTooltip:AddLine("Transmute CD: " .. txStr .. " | Icy Prism CD: " .. ipStr, 0.75, 0.78, 0.84)
                 end
                 GameTooltip:Show()
@@ -212,6 +219,10 @@ RefreshQueuePopout = function()
             row:Hide()
             row:SetHeight(24)
         end
+    end
+
+    if scrollBar then
+        scrollBar:SetScrollState(detailOffset, maxOffset, visibleCount, total)
     end
 
     if scrollHintFS then
@@ -311,7 +322,7 @@ local function BuildQueuePopout(anchorParent)
 
     for i = 1, VISIBLE_ROWS do
         local row = CreateFrame("Frame", nil, listPanel)
-        row:SetSize(300, 24)
+        row:SetSize(ROW_WIDTH, 24)
         row:EnableMouse(true)
         NS.ApplyThemedSurface(row, "row")
 
@@ -364,6 +375,12 @@ local function BuildQueuePopout(anchorParent)
 
         detailRows[i] = row
     end
+
+    scrollBar = NS.CreateFlatScrollbar(listPanel, SB_WIDTH, listPanel:GetHeight() - (LIST_PAD * 2), function(newOffset)
+        detailOffset = newOffset
+        RefreshQueuePopout()
+    end)
+    scrollBar:SetPoint("TOPRIGHT", -SB_INSET, -LIST_PAD)
 
     footerFS = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     footerFS:SetPoint("BOTTOMLEFT", 14, 14)

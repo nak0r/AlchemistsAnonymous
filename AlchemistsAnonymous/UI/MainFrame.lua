@@ -20,6 +20,8 @@ local currentTabKey = "batch"
 
 local DISPATCH_VISIBLE_ROWS = 7
 local ROSTER_VISIBLE_ROWS = 7
+local SB_WIDTH = 6
+local dispatchScrollBar, rosterScrollBar
 
 local function UpdateTabStyles()
     local t = NS.GetActiveTheme()
@@ -74,13 +76,16 @@ local function AddAccountCooldownTooltip(owner, labelTitle, entries, emptyMsg)
     if not entries or #entries == 0 then
         GameTooltip:AddLine(emptyMsg or "No tracked alts on this account yet.", 0.65, 0.68, 0.74)
     else
+        local anyUnverified = false
         for i = 1, #entries do
             local e = entries[i]
             local cHex = (e.classFile and NS.CLASS_COLORS and NS.CLASS_COLORS[e.classFile]) or "E6E8ED"
-            local statusStr = e.onCD
-                and ("|cffe56666" .. NS.FormatCooldown(e.rem) .. "|r")
-                or "|cff6bd184Ready|r"
+            local statusStr = NS.FormatCooldownStatus(e.onCD, e.rem, e.unverified)
             GameTooltip:AddDoubleLine(string.format("|cff%s%s|r", cHex, e.name), statusStr, 0.85, 0.88, 0.92, 0.85, 0.88, 0.92)
+            anyUnverified = anyUnverified or e.unverified
+        end
+        if anyUnverified then
+            GameTooltip:AddLine(NS.READY_UNVERIFIED_TIP, 0.56, 0.58, 0.62, true)
         end
     end
     GameTooltip:Show()
@@ -270,6 +275,10 @@ local function RefreshDispatchStep()
         end
     end
 
+    if dispatchScrollBar then
+        dispatchScrollBar:SetScrollState(dispatchListOffset, maxOffset, DISPATCH_VISIBLE_ROWS, #items)
+    end
+
     if stackValueText then
         stackValueText:SetText(tostring(defaultStack))
     end
@@ -373,11 +382,11 @@ local function RefreshRosterStep()
             local cdInfo = NS.GetCharacterCooldowns and NS.GetCharacterCooldowns(entry.name)
             local cdParts = {}
             if cdInfo and cdInfo.hasAlchemy then
-                local txTag = cdInfo.transmuteOnCD and ("|cffe56666T:" .. NS.FormatCooldown(cdInfo.transmuteRem) .. "|r") or "|cff6bd184T:Rdy|r"
+                local txTag = cdInfo.transmuteOnCD and ("|cffe56666T:" .. NS.FormatCooldown(cdInfo.transmuteRem) .. "|r") or (cdInfo.transmuteUnverified and "|cff8e939eT:Rdy?|r" or "|cff6bd184T:Rdy|r")
                 table.insert(cdParts, txTag)
             end
             if cdInfo and cdInfo.hasJewelcrafting then
-                local ipTag = cdInfo.icyPrismOnCD and ("|cffe56666I:" .. NS.FormatCooldown(cdInfo.icyPrismRem) .. "|r") or "|cff6bd184I:Rdy|r"
+                local ipTag = cdInfo.icyPrismOnCD and ("|cffe56666I:" .. NS.FormatCooldown(cdInfo.icyPrismRem) .. "|r") or (cdInfo.icyPrismUnverified and "|cff8e939eI:Rdy?|r" or "|cff6bd184I:Rdy|r")
                 table.insert(cdParts, ipTag)
             end
             row.cdFS:SetText(table.concat(cdParts, " "))
@@ -393,11 +402,15 @@ local function RefreshRosterStep()
                 if info and info.hasData then
                     if info.transmuteOnCD then
                         GameTooltip:AddLine("Transmute CD: " .. NS.FormatCooldown(info.transmuteRem) .. " remaining", 0.90, 0.40, 0.40)
+                    elseif info.transmuteUnverified then
+                        GameTooltip:AddLine("Transmute CD: Ready? (not seen since it ended)", 0.56, 0.58, 0.62)
                     else
                         GameTooltip:AddLine("Transmute CD: Ready", 0.42, 0.85, 0.52)
                     end
                     if info.icyPrismOnCD then
                         GameTooltip:AddLine("Icy Prism CD: " .. NS.FormatCooldown(info.icyPrismRem) .. " remaining", 0.90, 0.40, 0.40)
+                    elseif info.icyPrismUnverified then
+                        GameTooltip:AddLine("Icy Prism CD: Ready? (not seen since it ended)", 0.56, 0.58, 0.62)
                     else
                         GameTooltip:AddLine("Icy Prism CD: Ready", 0.42, 0.85, 0.52)
                     end
@@ -433,6 +446,10 @@ local function RefreshRosterStep()
             stockWarnFrame:Hide()
             if GameTooltip:GetOwner() == stockWarnFrame then GameTooltip:Hide() end
         end
+    end
+
+    if rosterScrollBar then
+        rosterScrollBar:SetScrollState(rosterOffset, maxOffset, ROSTER_VISIBLE_ROWS, totalRoster)
     end
 
     if rosterBoxScrollLabel then
@@ -701,7 +718,7 @@ local function BuildMainFrame()
 
     local t = NS.GetActiveTheme()
     local f = CreateFrame("Frame", "AlchemistsAnonymousMainFrame", UIParent)
-    f:SetSize(792, 484)
+    f:SetSize(816, 484)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:SetClampedToScreen(true)
@@ -767,8 +784,9 @@ local function BuildMainFrame()
 
     headerDivider = f:CreateTexture(nil, "ARTWORK")
     headerDivider:SetTexture(t.borderColor[1], t.borderColor[2], t.borderColor[3], 0.9)
-    headerDivider:SetSize(848, 1)
+    headerDivider:SetHeight(1)
     headerDivider:SetPoint("TOPLEFT", 16, -41)
+    headerDivider:SetPoint("TOPRIGHT", -16, -41)
 
     -- ================= TAB 1: BATCH & TRANSMUTE =================
     local batchPanel = CreateFrame("Frame", nil, f)
@@ -778,7 +796,7 @@ local function BuildMainFrame()
 
     -- Top Card: Quick Transmutes & Cooldowns
     local txBox = CreateFrame("Frame", nil, batchPanel)
-    txBox:SetSize(760, 142)
+    txBox:SetSize(784, 142)
     txBox:SetPoint("TOPLEFT", 0, 0)
     NS.ApplyThemedSurface(txBox, "panel")
 
@@ -915,7 +933,7 @@ local function BuildMainFrame()
 
     -- ================= STEP 1: DISPATCH ITEM (LEFT COLUMN) =================
     local step1Box = CreateFrame("Frame", nil, batchPanel)
-    step1Box:SetSize(220, 270)
+    step1Box:SetSize(232, 270)
     step1Box:SetPoint("TOPLEFT", 0, -150)
     NS.ApplyThemedSurface(step1Box, "panel")
     CreateStepHeader(step1Box, 1, "STEP 1: DISPATCH ITEM", "PICK ITEM & STACK SIZE")
@@ -929,7 +947,7 @@ local function BuildMainFrame()
     step1Box:SetScript("OnMouseUp", OnDispatchDrop)
 
     local listContainer = CreateFrame("Frame", nil, step1Box)
-    listContainer:SetSize(200, 183)
+    listContainer:SetSize(212, 183)
     listContainer:SetPoint("TOPLEFT", 10, -38)
     listContainer:EnableMouseWheel(true)
     listContainer:SetScript("OnMouseWheel", function(self, delta)
@@ -972,6 +990,12 @@ local function BuildMainFrame()
         dispatchListRows[i] = row
     end
 
+    dispatchScrollBar = NS.CreateFlatScrollbar(listContainer, SB_WIDTH, DISPATCH_VISIBLE_ROWS * 25 - 1, function(newOffset)
+        dispatchListOffset = newOffset
+        RefreshDispatchStep()
+    end)
+    dispatchScrollBar:SetPoint("TOPRIGHT", -5, -4)
+
     local stackLbl = step1Box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     stackLbl:SetPoint("BOTTOMLEFT", 10, 14)
     stackLbl:SetText("|cffb4b8c2Default Stack (1-20):|r")
@@ -1011,13 +1035,13 @@ local function BuildMainFrame()
 
     -- Connector Arrow 1 -> 2
     local arrow12 = batchPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    arrow12:SetPoint("TOPLEFT", 224, -162)
+    arrow12:SetPoint("TOPLEFT", 236, -162)
     arrow12:SetText("|cff" .. t.headerGold .. ">|r")
 
     -- ================= STEP 2: ALT ROSTER (CENTER COLUMN) =================
     local step2Box = CreateFrame("Frame", nil, batchPanel)
-    step2Box:SetSize(284, 270)
-    step2Box:SetPoint("TOPLEFT", 236, -150)
+    step2Box:SetSize(296, 270)
+    step2Box:SetPoint("TOPLEFT", 248, -150)
     NS.ApplyThemedSurface(step2Box, "panel")
     CreateStepHeader(step2Box, 2, "STEP 2: ALT ROSTER", "PICK ALTS & STACKS")
 
@@ -1126,10 +1150,16 @@ local function BuildMainFrame()
         table.insert(rosterRows, row)
     end
 
+    rosterScrollBar = NS.CreateFlatScrollbar(step2Box, SB_WIDTH, ROSTER_VISIBLE_ROWS * 22 - 2, function(newOffset)
+        rosterOffset = newOffset
+        RefreshRosterStep()
+    end)
+    rosterScrollBar:SetPoint("TOPLEFT", 280, -58)
+
     -- Name box + Add Alt button, centered as a pair under the list
     local ADD_BOX_W, ADD_BTN_W, ADD_GAP = 178, 64, 5
     addEditBox = NS.CreateDarkEditBox(step2Box, ADD_BOX_W, 22, false)
-    addEditBox:SetPoint("BOTTOMLEFT", math.floor((284 - ADD_BOX_W - ADD_GAP - ADD_BTN_W) / 2), 9)
+    addEditBox:SetPoint("BOTTOMLEFT", math.floor((296 - ADD_BOX_W - ADD_GAP - ADD_BTN_W) / 2), 9)
     addEditBox:SetScript("OnEnterPressed", function(self)
         local added = NS.AddMultipleAlts(self:GetText(), "Manual")
         if added > 0 then
@@ -1167,7 +1197,7 @@ local function BuildMainFrame()
 
     -- Connector Arrow 2 -> 3
     local arrow23 = batchPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    arrow23:SetPoint("TOPLEFT", 524, -162)
+    arrow23:SetPoint("TOPLEFT", 548, -162)
     arrow23:SetText("|cff" .. t.headerGold .. ">|r")
 
     -- ================= STEP 3: MAIL QUEUE REPORT (RIGHT COLUMN) =================

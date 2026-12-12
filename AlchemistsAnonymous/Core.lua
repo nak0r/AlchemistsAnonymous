@@ -143,6 +143,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         if NS.RecordCurrentCharacter then
             NS.RecordCurrentCharacter()
         end
+        if event == "PLAYER_ENTERING_WORLD" and NS.SyncCurrentCharacterCooldowns then
+            NS.SyncCurrentCharacterCooldowns()
+        end
         if event == "PLAYER_LOGIN" then
             if NS.SyncStagedQueueFromSaved then
                 NS.SyncStagedQueueFromSaved()
@@ -176,9 +179,5 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             NS.SyncCurrentCharacterCooldowns()
         end
         NS.FireCallback("TRADESKILL_CHANGED")
-    elseif event == "PLAYER_ENTERING_WORLD" then
-        if NS.SyncCurrentCharacterCooldowns then
-            NS.SyncCurrentCharacterCooldowns()
-        end
     end
 end)

@@ -3,6 +3,7 @@ local addonName, NS = ...
 local logPanel, summaryFS, filterBox, clearBtn, scrollHintFS, rowFrames = nil, nil, nil, nil, nil, {}
 local logOffset = 0
 local LOG_VISIBLE_ROWS = 15 -- fills the tab down to the scroll hint
+local logScrollBar
 
 local function FormatHistoryItemText(entry)
     local items = NS.GetHistoryEntryItems and NS.GetHistoryEntryItems(entry) or {}
@@ -65,6 +66,10 @@ function NS.RefreshHistoryTab()
         end
     end
 
+    if logScrollBar then
+        logScrollBar:SetScrollState(logOffset, maxOffset, LOG_VISIBLE_ROWS, totalEntries)
+    end
+
     if scrollHintFS then
         if totalEntries > LOG_VISIBLE_ROWS then
             local firstIdx = logOffset + 1
@@ -109,7 +114,7 @@ function NS.BuildHistoryTab(parent)
 
     for i = 1, LOG_VISIBLE_ROWS do
         local row = CreateFrame("Frame", nil, panel)
-        row:SetSize(752, 22)
+        row:SetSize(764, 22)
         row:SetPoint("TOPLEFT", 4, -30 - ((i - 1) * 24))
         row:EnableMouse(true)
         row:EnableMouseWheel(true)
@@ -156,6 +161,12 @@ function NS.BuildHistoryTab(parent)
 
         table.insert(rowFrames, row)
     end
+
+    logScrollBar = NS.CreateFlatScrollbar(panel, 6, LOG_VISIBLE_ROWS * 24 - 2, function(newOffset)
+        logOffset = newOffset
+        NS.RefreshHistoryTab()
+    end)
+    logScrollBar:SetPoint("TOPLEFT", 774, -30)
 
     scrollHintFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     scrollHintFS:SetPoint("BOTTOMRIGHT", -6, 2)
