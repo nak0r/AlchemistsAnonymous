@@ -30,20 +30,69 @@ function NS.HasJewelcraftingBeenOpened()
     return false
 end
 
+local function SpellCooldownRemaining(recipe)
+    local start, duration = GetSpellCooldown(recipe.spellName)
+    if (not start or start == 0) and recipe.spellID then
+        start, duration = GetSpellCooldown(recipe.spellID)
+    end
+    if start and duration and start > 0 and duration > 1.5 then
+        local remaining = (start + duration) - GetTime()
+        if remaining > 0 then return remaining end
+    end
+    return 0
+end
+
+local FindSkillIndexForRecipe -- defined below
+
+-- Reads a recipe's cooldown from the open tradeskill window. Returns nil when
+-- that profession's window isn't open or the recipe isn't listed.
+local function TradeSkillCooldownRemaining(recipe)
+    if not GetTradeSkillCooldown or not FindSkillIndexForRecipe then return nil end
+    local idx = FindSkillIndexForRecipe(recipe)
+    if not idx then return nil end
+    return tonumber(GetTradeSkillCooldown(idx)) or 0
+end
+
+-- Live cooldown from the client. Returns onCD, remaining, authoritative.
+-- authoritative = true when the tradeskill window confirmed the state, so a
+-- "ready" result may clear a saved cooldown; spell lookups alone can't.
+function NS.GetLiveRecipeCooldown(recipe)
+    if not recipe then return false, 0, false end
+    local isAlch = (recipe.profession or "Alchemy") == "Alchemy"
+    local list = isAlch and NS.TRANSMUTES or { recipe }
+    for i = 1, #list do
+        local r = list[i]
+        if (r.profession or "Alchemy") == (recipe.profession or "Alchemy") then
+            -- Transmutes share one cooldown, so the first listed recipe settles it
+            local ts = TradeSkillCooldownRemaining(r)
+            if ts then return ts > 0, ts, true end
+            local sp = SpellCooldownRemaining(r)
+            if sp > 0 then return true, sp, true end
+        end
+    end
+    return false, 0, false
+end
+
+-- Saved cooldown for the current character (persists across sessions).
+local function SavedCooldownRemaining(field)
+    local info = NS.GetCharInfo and NS.GetCharInfo(UnitName("player") or "")
+    local untilTs = info and tonumber(info[field]) or 0
+    return math.max(0, untilTs - time())
+end
+
+local function CooldownWithSaved(recipe, field)
+    local onCD, rem, auth = NS.GetLiveRecipeCooldown(recipe)
+    if onCD then return true, rem end
+    if auth then return false, 0 end
+    local saved = SavedCooldownRemaining(field)
+    if saved > 0 then return true, saved end
+    return false, 0
+end
+
 function NS.GetSharedTransmuteCooldown()
     for i = 1, #NS.TRANSMUTES do
-        local r = NS.TRANSMUTES[i]
-        if (r.profession or "Alchemy") == "Alchemy" then
-            local start, duration = GetSpellCooldown(r.spellName)
-            if (not start or start == 0) and r.spellID then
-                start, duration = GetSpellCooldown(r.spellID)
-            end
-            if start and duration and start > 0 and duration > 1.5 then
-                local remaining = (start + duration) - GetTime()
-                if remaining > 0 then
-                    return true, remaining
-                end
-            end
+        if (NS.TRANSMUTES[i].profession or "Alchemy") == "Alchemy" then
+            return CooldownWithSaved(NS.TRANSMUTES[i], "transmuteCDUntil")
         end
     end
     return false, 0
@@ -54,17 +103,11 @@ function NS.GetRecipeCooldown(recipe)
     if (recipe.profession or "Alchemy") == "Alchemy" then
         return NS.GetSharedTransmuteCooldown()
     end
-    local start, duration = GetSpellCooldown(recipe.spellName)
-    if (not start or start == 0) and recipe.spellID then
-        start, duration = GetSpellCooldown(recipe.spellID)
+    if recipe.key == "icyprism" then
+        return CooldownWithSaved(recipe, "icyPrismCDUntil")
     end
-    if start and duration and start > 0 and duration > 1.5 then
-        local remaining = (start + duration) - GetTime()
-        if remaining > 0 then
-            return true, remaining
-        end
-    end
-    return false, 0
+    local onCD, rem = NS.GetLiveRecipeCooldown(recipe)
+    return onCD, rem
 end
 
 function NS.FormatCooldown(seconds)
@@ -88,7 +131,7 @@ local function ExpandAllTradeSkillHeaders()
     end
 end
 
-local function FindSkillIndexForRecipe(recipe)
+FindSkillIndexForRecipe = function(recipe)
     local prof = recipe and (recipe.profession or "Alchemy") or "Alchemy"
     if not NS.IsProfessionOpen(prof) or not recipe then
         return nil

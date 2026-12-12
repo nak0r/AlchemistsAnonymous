@@ -2,6 +2,11 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.31] - 2026-12-12
+
+### Fixed
+* **Saved Cooldowns (`Transmute.lua`, `Roster.lua`):** Transmute and `Icy Prism` cooldowns are read from the open tradeskill window when available and saved per character, so they survive relogs. Roster updates no longer wipe saved cooldown fields.
+
 ## [0.4.30] - 2026-12-12
 
 ### Fixed
