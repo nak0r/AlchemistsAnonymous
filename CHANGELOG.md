@@ -2,6 +2,11 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.30] - 2026-12-12
+
+### Fixed
+* **Batch Tab Layout (`UI/MainFrame.lua`):** Gem, Eternal and JC transmute buttons share one column grid, so they line up. Shorter step subtitles no longer run into **+ Queue**, **Details** or the panel edge.
+
 ## [0.4.29] - 2026-12-12
 
 ### Added

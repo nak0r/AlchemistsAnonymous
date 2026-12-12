@@ -692,6 +692,7 @@ local function CreateStepHeader(parent, stepNum, titleText, subtitleText)
 
     local hSub = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     hSub:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, -13)
+    hSub:SetWordWrap(false)
     hSub:SetText("|cff8e939e" .. subtitleText .. "|r")
 end
 
@@ -821,8 +822,12 @@ local function BuildMainFrame()
     etLbl:SetPoint("TOPLEFT", 12, -107)
     etLbl:SetText("|cff8e939eEternals:|r")
 
+    -- Shared column grid so Gem, Eternal and JC buttons line up.
+    -- The 34px gap leaves room for the "JC:" label before column 3.
+    local TX_BTN_W, TX_COL_GAP, TX_COL_X0 = 150, 34, 68
+    local function TxColX(col) return TX_COL_X0 + col * (TX_BTN_W + TX_COL_GAP) end
     local gemIdx = 0
-    local etX = 68
+    local etCol = 0
     for i = 1, #NS.TRANSMUTES do
         local recipe = NS.TRANSMUTES[i]
         local prof = recipe.profession or "Alchemy"
@@ -830,12 +835,10 @@ local function BuildMainFrame()
             gemIdx = gemIdx + 1
             local col = (gemIdx - 1) % 3
             local row = math.floor((gemIdx - 1) / 3)
-            local btnW = 150
-            local btnX = 60 + (col * (btnW + 8))
             local btnY = -29 - (row * 32)
 
-            local btn = NS.CreateWoWButton(txBox, btnW, 26, recipe.shortLabel, false)
-            btn:SetPoint("TOPLEFT", btnX, btnY)
+            local btn = NS.CreateWoWButton(txBox, TX_BTN_W, 26, recipe.shortLabel, false)
+            btn:SetPoint("TOPLEFT", TxColX(col), btnY)
             btn.recipe = recipe
             btn:SetScript("OnClick", function(self)
                 NS.TriggerTransmute(self.recipe)
@@ -855,8 +858,8 @@ local function BuildMainFrame()
             btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
             table.insert(transmuteButtons, btn)
         elseif recipe.category == "Eternal" then
-            local btn = NS.CreateWoWButton(txBox, 150, 26, recipe.shortLabel, false)
-            btn:SetPoint("TOPLEFT", etX, -101)
+            local btn = NS.CreateWoWButton(txBox, TX_BTN_W, 26, recipe.shortLabel, false)
+            btn:SetPoint("TOPLEFT", TxColX(etCol), -101)
             btn.recipe = recipe
             -- Source eternal on the left (btn.icon), created eternal on the right
             btn.rightIcon = btn:CreateTexture(nil, "OVERLAY")
@@ -880,14 +883,14 @@ local function BuildMainFrame()
             end)
             btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
             table.insert(transmuteButtons, btn)
-            etX = etX + 158
+            etCol = etCol + 1
         else
             local jcLbl = txBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            jcLbl:SetPoint("TOPLEFT", etX + 14, -107)
+            jcLbl:SetPoint("TOPRIGHT", txBox, "TOPLEFT", TxColX(etCol) - 6, -107)
             jcLbl:SetText("|cff8e939eJC:|r")
 
-            local btn = NS.CreateWoWButton(txBox, 120, 26, recipe.shortLabel, false)
-            btn:SetPoint("TOPLEFT", etX + 42, -101)
+            local btn = NS.CreateWoWButton(txBox, TX_BTN_W, 26, recipe.shortLabel, false)
+            btn:SetPoint("TOPLEFT", TxColX(etCol), -101)
             btn.recipe = recipe
             btn:SetScript("OnClick", function(self)
                 NS.TriggerTransmute(self.recipe)
@@ -906,7 +909,7 @@ local function BuildMainFrame()
             end)
             btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
             table.insert(transmuteButtons, btn)
-            etX = etX + 226
+            etCol = etCol + 1
         end
     end
 
@@ -915,7 +918,7 @@ local function BuildMainFrame()
     step1Box:SetSize(220, 270)
     step1Box:SetPoint("TOPLEFT", 0, -150)
     NS.ApplyThemedSurface(step1Box, "panel")
-    CreateStepHeader(step1Box, 1, "STEP 1: DISPATCH ITEM", "SELECT ITEM & DEFAULT STACK")
+    CreateStepHeader(step1Box, 1, "STEP 1: DISPATCH ITEM", "PICK ITEM & STACK SIZE")
 
     -- Drag-and-drop: dropping a bag item anywhere on Step 1 sets the dispatch item
     local function OnDispatchDrop()
@@ -1016,7 +1019,7 @@ local function BuildMainFrame()
     step2Box:SetSize(284, 270)
     step2Box:SetPoint("TOPLEFT", 236, -150)
     NS.ApplyThemedSurface(step2Box, "panel")
-    CreateStepHeader(step2Box, 2, "STEP 2: ALT ROSTER", "CHECK ALTS & SET STACKS")
+    CreateStepHeader(step2Box, 2, "STEP 2: ALT ROSTER", "PICK ALTS & STACKS")
 
     step2Box:EnableMouseWheel(true)
     step2Box:SetScript("OnMouseWheel", function(self, delta)
@@ -1172,7 +1175,7 @@ local function BuildMainFrame()
     step3Box:SetSize(224, 270)
     step3Box:SetPoint("TOPRIGHT", 0, -150)
     NS.ApplyThemedSurface(step3Box, "panel")
-    CreateStepHeader(step3Box, 3, "STEP 3: MAIL QUEUE REPORT", "REVIEW QUEUE & CLICK SEND")
+    CreateStepHeader(step3Box, 3, "STEP 3: MAIL QUEUE REPORT", "REVIEW & SEND")
 
     addSelectedQueueBtn = NS.CreateWoWButton(step2Box, 86, 18, "+ Queue (0)", true)
     addSelectedQueueBtn:SetPoint("TOPRIGHT", step2Box, "TOPRIGHT", -10, -36)
