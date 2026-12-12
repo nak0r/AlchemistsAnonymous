@@ -128,6 +128,30 @@ local function FindSkillIndexForRecipe(recipe)
     return nil
 end
 
+-- Saved full reagent lists read from the tradeskill window, keyed by recipe key.
+-- Used for counts while that profession's window is closed, since the static
+-- lists in Init.lua may not include every reagent.
+local function GetReagentCache()
+    AlchemistsAnonymousDB = AlchemistsAnonymousDB or {}
+    AlchemistsAnonymousDB.reagentCache = AlchemistsAnonymousDB.reagentCache or {}
+    return AlchemistsAnonymousDB.reagentCache
+end
+
+local function CacheRecipeReagents(recipe, skillIndex, numReagents)
+    if not recipe.key or not GetTradeSkillReagentItemLink then return end
+    local list = {}
+    for r = 1, numReagents do
+        local _, _, reagentCount = GetTradeSkillReagentInfo(skillIndex, r)
+        local link = GetTradeSkillReagentItemLink(skillIndex, r)
+        local id = link and tonumber(link:match("item:(%d+)"))
+        if not id or not reagentCount or reagentCount <= 0 then
+            return -- item data not loaded yet; try again next refresh
+        end
+        list[r] = { id = id, count = reagentCount }
+    end
+    GetReagentCache()[recipe.key] = list
+end
+
 function NS.GetTransmuteCraftableCount(recipe)
     if not recipe then return 0 end
     local prof = recipe.profession or "Alchemy"
@@ -137,6 +161,7 @@ function NS.GetTransmuteCraftableCount(recipe)
         if skillIndex then
             local numReagents = GetTradeSkillNumReagents(skillIndex) or 0
             if numReagents > 0 then
+                CacheRecipeReagents(recipe, skillIndex, numReagents)
                 local minCrafts = nil
                 for r = 1, numReagents do
                     local _, _, reagentCount, playerReagentCount = GetTradeSkillReagentInfo(skillIndex, r)
@@ -153,7 +178,7 @@ function NS.GetTransmuteCraftableCount(recipe)
         end
     end
 
-    local reqList = recipe.reagents or {}
+    local reqList = (recipe.key and GetReagentCache()[recipe.key]) or recipe.reagents or {}
     if #reqList == 0 then return 0 end
 
     local minCrafts = nil

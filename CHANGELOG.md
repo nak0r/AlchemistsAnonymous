@@ -24,6 +24,7 @@ All notable changes to **AlchemistsAnonymous** will be documented in this file.
 * **Mail Queue Popout Overflow (`UI/QueuePopout.lua`):** Rows now fit to the list panel height instead of always drawing 8, so multi-item recipients no longer spill past the window; the subtitle is shortened and no longer overlaps the scroll hint.
 * **Stable Queue Order on Item Removal (`Mailer.lua`):** Removing one item from a recipient keeps their remaining items at the recipient's original position, so the list no longer reorders.
 * **Cooldown Tooltip Order (`Roster.lua`, `UI/MainFrame.lua`, `UI/QuickTransmute.lua`):** Transmute and Icy Prism tooltips list ready alts first, then by least time remaining; removed the tooltip title and the `CD` label, and right-aligned each alt's status (`AddDoubleLine`).
+* **Quick Transmute Counts With Other Profession Open (`Transmute.lua`):** Each recipe's full reagent list is saved (`reagentCache`) whenever its profession window is open and used for counts while it's closed, replacing the partial built-in lists that overcounted (e.g. Dreadstone, Eye of Zul with Jewelcrafting open).
 
 ## [0.4.24] - 2026-12-11
 
