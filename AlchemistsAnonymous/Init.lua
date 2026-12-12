@@ -1,8 +1,11 @@
 local addonName, NS = ...
 
 NS.name = addonName
-NS.version = "0.4.25"
+NS.version = "0.4.26"
 NS.SCARLET_RUBY_ID = 36918
+-- Per-alt custom item overrides are disabled: Step 2 always sends the Step 1 item.
+-- Set to true to re-enable the Step 2 item picker (code kept intact).
+NS.ALLOW_ALT_ITEM_OVERRIDE = false
 NS.SCARLET_RUBY_NAME = "Scarlet Ruby"
 
 -- Quick Transmute & Cooldown buttons in top panel
@@ -12,7 +15,7 @@ NS.TRANSMUTES = {
         key = "cardinal", category = "Gem", shortLabel = "Cardinal Ruby",
         spellID = 66658, spellName = "Transmute: Cardinal Ruby",
         resultItemID = 36919, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_31",
-        reagents = { { id = 36918, count = 1 } }, -- Scarlet Ruby
+        reagents = { { id = 36918, count = 1 }, { id = 36860, count = 1 } }, -- Scarlet Ruby, Eternal Fire
         btnFill   = { 0.34, 0.11, 0.14, 0.92 },
         btnHover  = { 0.45, 0.15, 0.19, 0.96 },
         btnBorder = { 0.72, 0.24, 0.28, 0.90 },
@@ -21,7 +24,7 @@ NS.TRANSMUTES = {
         key = "kingsamber", category = "Gem", shortLabel = "King's Amber",
         spellID = 66659, spellName = "Transmute: King's Amber",
         resultItemID = 36922, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_36",
-        reagents = { { id = 36921, count = 1 } }, -- Autumn's Glow
+        reagents = { { id = 36921, count = 1 }, { id = 35625, count = 1 } }, -- Autumn's Glow, Eternal Life
         btnFill   = { 0.36, 0.26, 0.09, 0.92 },
         btnHover  = { 0.48, 0.35, 0.12, 0.96 },
         btnBorder = { 0.80, 0.60, 0.18, 0.90 },
@@ -30,7 +33,7 @@ NS.TRANSMUTES = {
         key = "ametrine", category = "Gem", shortLabel = "Ametrine",
         spellID = 66660, spellName = "Transmute: Ametrine",
         resultItemID = 36931, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_33",
-        reagents = { { id = 36930, count = 1 } }, -- Monarch Topaz
+        reagents = { { id = 36930, count = 1 }, { id = 35627, count = 1 } }, -- Monarch Topaz, Eternal Shadow
         btnFill   = { 0.36, 0.18, 0.10, 0.92 },
         btnHover  = { 0.48, 0.24, 0.13, 0.96 },
         btnBorder = { 0.80, 0.42, 0.20, 0.90 },
@@ -39,7 +42,7 @@ NS.TRANSMUTES = {
         key = "dreadstone", category = "Gem", shortLabel = "Dreadstone",
         spellID = 66662, spellName = "Transmute: Dreadstone",
         resultItemID = 36928, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_35",
-        reagents = { { id = 36927, count = 1 } }, -- Twilight Opal
+        reagents = { { id = 36927, count = 1 }, { id = 35627, count = 1 } }, -- Twilight Opal, Eternal Shadow
         btnFill   = { 0.24, 0.14, 0.34, 0.92 },
         btnHover  = { 0.32, 0.19, 0.45, 0.96 },
         btnBorder = { 0.56, 0.34, 0.78, 0.90 },
@@ -48,7 +51,7 @@ NS.TRANSMUTES = {
         key = "zircon", category = "Gem", shortLabel = "Majestic Zircon",
         spellID = 66664, spellName = "Transmute: Majestic Zircon",
         resultItemID = 36925, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_32",
-        reagents = { { id = 36924, count = 1 } }, -- Sky Sapphire
+        reagents = { { id = 36924, count = 1 }, { id = 35623, count = 1 } }, -- Sky Sapphire, Eternal Air
         btnFill   = { 0.11, 0.23, 0.36, 0.92 },
         btnHover  = { 0.15, 0.31, 0.48, 0.96 },
         btnBorder = { 0.26, 0.54, 0.82, 0.90 },
@@ -57,7 +60,7 @@ NS.TRANSMUTES = {
         key = "eyezul", category = "Gem", shortLabel = "Eye of Zul",
         spellID = 66663, spellName = "Transmute: Eye of Zul",
         resultItemID = 36934, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_34",
-        reagents = { { id = 36933, count = 1 } }, -- Forest Emerald
+        reagents = { { id = 36933, count = 3 } }, -- Forest Emerald
         btnFill   = { 0.12, 0.28, 0.17, 0.92 },
         btnHover  = { 0.16, 0.38, 0.23, 0.96 },
         btnBorder = { 0.26, 0.64, 0.38, 0.90 },
@@ -88,13 +91,10 @@ NS.TRANSMUTES = {
         spellID = 62242, spellName = "Icy Prism",
         resultItemID = 44943, fallbackIcon = "Interface\\Icons\\INV_Enchant_PrismaticSphere",
         reagents = {
-            { id = 36917, count = 1 }, -- Bloodstone
-            { id = 36923, count = 1 }, -- Chalcedony
-            { id = 36929, count = 1 }, -- Huge Citrine
-            { id = 36920, count = 1 }, -- Sun Crystal
-            { id = 36932, count = 1 }, -- Dark Jade
-            { id = 36926, count = 1 }, -- Shadow Crystal
             { id = 43102, count = 1 }, -- Frozen Orb
+            { id = 36923, count = 1 }, -- Chalcedony
+            { id = 36926, count = 1 }, -- Shadow Crystal
+            { id = 36932, count = 1 }, -- Dark Jade
         },
         btnFill   = { 0.12, 0.26, 0.38, 0.92 },
         btnHover  = { 0.16, 0.36, 0.52, 0.96 },

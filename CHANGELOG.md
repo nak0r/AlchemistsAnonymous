@@ -2,6 +2,21 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.26] - 2026-12-11
+
+### Added
+* **Step 2 Stock Warning (`UI/MainFrame.lua`, `Mailer.lua`):** Top-right **Short N** badge when checked alts need more of the Step 1 item than is in bags; tooltip shows needed, in-bags, and short counts (`NS.GetRosterStockShortage()`).
+* **Drag-and-Drop Dispatch Item (`UI/MainFrame.lua`, `Mailer.lua`):** Dropping a mailable bag item on Step 1 sets it as the dispatch item (`NS.SelectDispatchItemFromCursor()`); unmailable items are rejected.
+* **Reagent Cache (`Transmute.lua`):** Saves full reagent lists from the tradeskill window (`reagentCache`) for counts while it's closed.
+
+### Changed
+* **Step 2 Mirrors Step 1 Item (`Init.lua`, `Roster.lua`, `UI/MainFrame.lua`):** Per-alt item picker disabled behind `NS.ALLOW_ALT_ITEM_OVERRIDE = false` (code kept); per-alt stack sizes still work.
+* **Step 2 Rows (`UI/MainFrame.lua`):** Removed `^` / `v` reorder buttons (kept `x`); item/stack button widened.
+* **Step 1 (`UI/MainFrame.lua`):** Removed the selected-item header; list shows 7 rows.
+* **Low Stock Status (`Mailer.lua`, `UI/MainFrame.lua`):** Step 3 shows **Stock OK** / **LOW STOCK** (hover for short items), and the stock check runs before the mailbox check.
+* **Cooldown Tooltips (`UI/MainFrame.lua`, `UI/QuickTransmute.lua`, `Roster.lua`):** Two-column name/time layout, sorted ready-first then by time remaining.
+* **Transmute Recipes (`Init.lua`):** Added Eternal reagents to the epic gem transmutes, Forest Emerald ×3, and updated the `Icy Prism` gem list.
+
 ## [0.4.25] - 2026-12-11
 
 ### Changed

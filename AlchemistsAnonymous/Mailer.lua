@@ -409,6 +409,36 @@ function NS.GetAvailableDispatchItems()
     return list
 end
 
+-- Drag-and-drop from bags: selects the item on the cursor as the dispatch item.
+-- Returns true if the cursor held an item (handled), false otherwise.
+function NS.SelectDispatchItemFromCursor()
+    local cursorType, itemID = GetCursorInfo()
+    if cursorType ~= "item" or not itemID then return false end
+    itemID = tonumber(itemID)
+    local mailable, found = false, false
+    for bag = 0, 4 do
+        for slot = 1, (GetContainerNumSlots(bag) or 0) do
+            if GetContainerItemID(bag, slot) == itemID then
+                found = true
+                if IsContainerItemMailable(bag, slot) then
+                    mailable = true
+                    break
+                end
+            end
+        end
+        if mailable then break end
+    end
+    ClearCursor()
+    if not found then
+        NS.Print("Drag an item from your bags to set the dispatch item.")
+    elseif not mailable then
+        NS.Print("That item can't be mailed (soulbound, quest, or conjured).")
+    else
+        NS.SelectDispatchItem(itemID)
+    end
+    return true
+end
+
 function NS.SelectDispatchItem(itemID)
     if state.mode ~= "IDLE" then
         NS.Print("Cannot change dispatch item while batch is active.")
@@ -833,6 +863,33 @@ function NS.GetBatchRequirementSummary()
 end
 
 
+-- Step 2 stock check: Step 1 item needed by checked alts vs. bag count.
+function NS.GetRosterStockShortage()
+    local s = NS.GetSettings()
+    local itemID = s.dispatchItemID or NS.SCARLET_RUBY_ID
+    local defaultStack = tonumber(s.stackSize) or 5
+    local active = NS.GetActiveAlts()
+    local needed, altCount = 0, 0
+    for i = 1, #active do
+        local alt = active[i]
+        if alt.itemID == itemID then
+            local _, stack = GetEntryItemAndStack(alt, itemID, defaultStack)
+            needed = needed + stack
+            altCount = altCount + 1
+        end
+    end
+    local have = NS.GetItemBagCount(itemID)
+    return {
+        itemID = itemID,
+        itemName = NS.GetCatalogEntry(itemID).name,
+        quality = NS.GetCatalogEntry(itemID).quality or 1,
+        needed = needed,
+        have = have,
+        altCount = altCount,
+        short = math.max(0, needed - have),
+    }
+end
+
 function NS.GetMailQueueReportData()
     local s = NS.GetSettings()
     local defaultItemID = s.dispatchItemID or NS.SCARLET_RUBY_ID
@@ -942,16 +999,19 @@ function NS.GetMailQueueReportData()
     }
 end
 
+NS.LOW_STOCK_REASON = "Low stock"
+
 function NS.CanStartBatch()
-    if not MailFrame or not MailFrame:IsShown() then
-        return false, "Open Mailbox first"
-    end
     local summary = NS.GetBatchRequirementSummary()
     if summary.activeCount == 0 then
         return false, "Queue is empty"
     end
+    -- Stock is checked before the mailbox so shortages show before walking over
     if not summary.allStockOk then
-        return false, summary.firstShortageText or "Missing bag items"
+        return false, NS.LOW_STOCK_REASON
+    end
+    if not MailFrame or not MailFrame:IsShown() then
+        return false, "Open Mailbox first"
     end
     if summary.needsSplit and NS.GetFreeGeneralBagSlots() < 1 then
         return false, "Need 1 free bag slot to split stacks"

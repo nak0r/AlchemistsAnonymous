@@ -184,7 +184,6 @@ local function BuildQuickTransmuteFrame()
     local function ShowProfessionCooldownTooltip(owner, titleText, emptyText, entries)
         if not owner then return end
         GameTooltip:SetOwner(owner, "ANCHOR_TOP")
-        GameTooltip:AddLine(titleText, 0.92, 0.84, 0.52)
         if not entries or #entries == 0 then
             GameTooltip:AddLine(emptyText, 0.65, 0.68, 0.74)
         else
@@ -192,9 +191,9 @@ local function BuildQuickTransmuteFrame()
                 local e = entries[i]
                 local cHex = (e.classFile and NS.CLASS_COLORS and NS.CLASS_COLORS[e.classFile]) or "E6E8ED"
                 local statusStr = e.onCD
-                    and ("|cffe56666CD (" .. NS.FormatCooldown(e.rem) .. ")|r")
+                    and ("|cffe56666" .. NS.FormatCooldown(e.rem) .. "|r")
                     or "|cff6bd184Ready|r"
-                GameTooltip:AddLine(string.format("  |cff%s%s|r: %s", cHex, e.name, statusStr), 0.85, 0.88, 0.92)
+                GameTooltip:AddDoubleLine(string.format("|cff%s%s|r", cHex, e.name), statusStr, 0.85, 0.88, 0.92, 0.85, 0.88, 0.92)
             end
         end
         GameTooltip:Show()
