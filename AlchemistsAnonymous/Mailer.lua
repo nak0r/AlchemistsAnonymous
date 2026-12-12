@@ -89,6 +89,11 @@ function NS.AddSelectedAltsToQueue()
         NS.Print("No alts checked in Step 2.")
         return 0
     end
+    local sh = NS.GetRosterStockShortage()
+    if sh.short > 0 then
+        NS.Print(string.format("Not enough %s: %d short. Uncheck alts or lower stack sizes in Step 2.", sh.itemName, sh.short))
+        return 0
+    end
 
     local added, appended = 0, 0
     for i = 1, #active do
@@ -923,28 +928,31 @@ function NS.GetMailQueueReportData()
     end
     local node = NS.GetRealmData()
     local entries = {}
+    -- Bag stock left as each recipient is served in send order, so later alts
+    -- only see what earlier alts didn't already take.
+    local stockLeft = {}
 
     for i = 1, #groupedList do
         local grp = groupedList[i]
-        local charInfo = node.knownChars and node.knownChars[grp.name]
+        local charInfo = NS.GetCharInfo(grp.name)
         local allOk = true
-        local minHave = nil
-        local minReq = nil
+        local shortByItem = {}
+        local totalShort = 0
         for k = 1, #(grp.items or {}) do
             local it = grp.items[k]
-            local have = NS.GetItemBagCount(it.itemID)
             local req = tonumber(it.stackSize) or 1
-            if have < req then
+            local left = stockLeft[it.itemID]
+            if left == nil then left = NS.GetItemBagCount(it.itemID) end
+            local give = math.min(left, req)
+            stockLeft[it.itemID] = left - give
+            if give < req then
                 allOk = false
-                if minHave == nil or have < minHave then
-                    minHave = have
-                    minReq = req
-                end
+                shortByItem[it.itemID] = (shortByItem[it.itemID] or 0) + (req - give)
+                totalShort = totalShort + (req - give)
             end
         end
         local primaryItem = grp.items[1]
         local primaryHave = primaryItem and NS.GetItemBagCount(primaryItem.itemID) or 0
-        local primaryReq = primaryItem and (tonumber(primaryItem.stackSize) or 1) or defaultStack
 
         local statusText, statusHex
         if isRunning then
@@ -960,10 +968,10 @@ function NS.GetMailQueueReportData()
             end
         else
             if allOk then
-                statusText = "Queued: Ready"
+                statusText = "Ready"
                 statusHex = "6BD184"
             else
-                statusText = string.format("Queued: Short (%d/%d)", minHave or primaryHave, minReq or primaryReq)
+                statusText = string.format("Short %d", totalShort)
                 statusHex = "D96B6B"
             end
         end
@@ -982,6 +990,7 @@ function NS.GetMailQueueReportData()
             isCustom = grp.isCustom,
             bagCount = primaryHave,
             stockOk = allOk,
+            shortByItem = (not isRunning) and shortByItem or {},
             statusText = statusText,
             statusHex = statusHex,
         })

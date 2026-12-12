@@ -2,6 +2,29 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.28] - 2026-12-12
+
+### Added
+* **Quick Mail Panel (`UI/QuickMail.lua`, `UI/QueueReport.lua`):** **AA Queue** button above the mailbox's top-right corner (Inbox) opens a small panel mirroring Step 3. It auto-opens at the mailbox only when the main window is closed (Settings toggle). Step 3 and the panel share one component (`NS.CreateQueueReport()`).
+* **Account Sync (`Sync.lua`, `UI/SettingsTab.lua`, `Roster.lua`):** Each alt in the Settings roster has a **Sync** button that swaps class and cooldown info with that character while it's online on your other account (also `/aa sync <name>`). Syncs are accepted only from roster alts; can be turned off in Settings, which also shows the last sync time and partner. Synced characters get class colors and appear in cooldown tooltips (`node.syncedChars`, `NS.GetCharInfo()`).
+
+### Changed
+* **History Log (`UI/LogTab.lua`):** Recipient names use class colors (including synced characters), and the log shows 15 rows instead of 12.
+* **Narrower Main Window (`UI/MainFrame.lua`, `UI/SettingsTab.lua`, `UI/LogTab.lua`):** 880 → 792px. Transmute buttons shrink to fit with centered icon and text; Eternal buttons show the source eternal's icon on the left and the created one on the right. Step 1 and Step 2 are narrower (shorter Step 2 item badge).
+* **Removed Settings (`UI/SettingsTab.lua`, `Core.lua`, `UI/MainFrame.lua`):** **Auto-open window at Mailbox**, **Dock beside Mailbox frame** and **Auto-show window when opening Alchemy** are gone; the main window now only opens when you open it (the Quick Mail panel covers the mailbox).
+* **Alt Roster in Settings (`UI/SettingsTab.lua`, `UI/MainFrame.lua`):** Settings lists every alt (class-colored) with an **x** to remove it; the Step 2 **x** buttons are gone. Step 2 names are wider, the name box and **Add Alt** button (was **+ Add**) are centered under the list, and **Reset Alts** moved beside **+ Queue**.
+* **+ Queue Moved to Step 2 (`UI/MainFrame.lua`, `Mailer.lua`):** Now under the Short badge and disabled while it shows a Short count (uncheck alts or lower stacks to clear it); Step 3 keeps **Clear** and **Details**.
+* **Step 3 Report (`UI/MainFrame.lua`):** **Total Items** shows the total beside the label and one line per item (name left, count right; up to 4, then "+N more"). Removed the separate LOW STOCK line; hovering **Status** lists the short items.
+* **Queue Popout Shortages (`Mailer.lua`, `UI/QueuePopout.lua`):** Stock is now counted in send order, so each alt shows **Ready** or **Short N** for what's actually left after the alts above it, with `(N short)` on each affected item.
+
+### Fixed
+* **Window Overlap (`UI/Widgets.lua`, `UI/MainFrame.lua`, `UI/QuickTransmute.lua`, `UI/QueuePopout.lua`):** The main window, Quick Transmute and Mail Queue Details now come to the front when opened or clicked, and a window that would open on top of another (or the mailbox / tradeskill window) moves beside it when there's room (`NS.PlaceWindowClear()`). The queue popout flips to the main window's left side instead of being clamped over it.
+
+## [0.4.27] - 2026-12-11
+
+### Fixed
+* **Alt Name Validation (`Roster.lua`):** Roster adds now require a valid WoW character name (2-12 letters, accented letters allowed, no digits/spaces/symbols, no letter three times in a row) via `NS.ValidateCharacterName()`; rejected **+ Add** entries print the reason in chat.
+
 ## [0.4.26] - 2026-12-11
 
 ### Added

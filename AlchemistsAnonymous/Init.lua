@@ -1,7 +1,7 @@
 local addonName, NS = ...
 
 NS.name = addonName
-NS.version = "0.4.26"
+NS.version = "0.4.28"
 NS.SCARLET_RUBY_ID = 36918
 -- Per-alt custom item overrides are disabled: Step 2 always sends the Step 1 item.
 -- Set to true to re-enable the Step 2 item picker (code kept intact).
@@ -190,9 +190,6 @@ NS.DEFAULT_SETTINGS = {
     autoDisableSent  = false,
     autoSkipOnFail   = false,
     mailSubjectFmt   = "{item} x{amount}",
-    autoOpenMail     = true,
-    dockToMail       = true,
-    autoOpenAlchemy          = true,
     showQuickTransmuteOnLogin = true,
     showMinimap              = true,
     useElvUISkin     = false,
@@ -203,6 +200,8 @@ NS.DEFAULT_SETTINGS = {
     chatVerbosity    = "summary",
     minimapAngle     = 225,
     windowPos        = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0 },
+    syncEnabled      = true,
+    quickMailAutoOpen = true,
     quickTransmutePos = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 140 },
 }
 
