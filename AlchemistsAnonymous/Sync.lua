@@ -3,8 +3,11 @@ local addonName, NS = ...
 -- ---------------------------------------------------------------------------
 -- Account Sync
 -- Shares class and cooldown info for each account's own characters with
--- another of your accounts that's online at the same time. Manual: nothing is
--- sent until you click Sync beside an alt in Settings (or /aa sync Name).
+-- another of your accounts that's online at the same time. Manual: click Sync
+-- beside an alt in Settings (or /aa sync Name). Auto (Settings, on by default):
+-- on login, a tiny ping goes to each roster alt that isn't on this account;
+-- any that are online answer with a normal two-way sync. After that, a new
+-- cooldown on this character is pushed to those online alts automatically.
 --
 -- Trust: a sync from another character is accepted only if that character is
 -- in your roster (Settings lists it with a Sync button per alt). The server
@@ -16,6 +19,8 @@ local addonName, NS = ...
 --   D <sess> <rec;rec;...>   data chunk, rec = Name,CLASS,alch,jc,txRem,ipRem
 --   E <sess> <count> <reply> end of data; reply=1 asks for their data back
 --   N <sess>                 "I don't trust you" (so the sender gets a reason)
+--   P <sess>                 auto-sync ping: "if you're online, sync with me"
+--   E may carry a 5th field: 1 = automatic (chat line says "(auto)", no error messages)
 -- ---------------------------------------------------------------------------
 
 local PREFIX = "AASync"
@@ -28,6 +33,10 @@ local MAX_CD = 8 * 24 * 3600   -- sanity cap on incoming cooldowns
 local outbox = {}
 local pendingOut = {}   -- [lowerName] = { sess, at } syncs we started
 local inbound = {}      -- [lowerName .. sess] = { recs = {} }
+local recentSend = {}   -- [lowerName] = GetTime() of our last whisper to them
+local peers = {}        -- [lowerName] = Name: alts seen online this session (push targets)
+local PING_DELAY = 10   -- seconds after login before pinging (chat must be ready)
+local PUSH_DELAY = 3    -- debounce before pushing a changed cooldown
 
 local function Norm(name)
     if type(name) ~= "string" then return nil end
@@ -38,7 +47,7 @@ local function Norm(name)
     return lower:sub(1, 1):upper() .. lower:sub(2)
 end
 
--- Last successful sync: { name = "Ransid", at = time() }
+-- Last successful sync: { name = "Ransid", at = time(), auto = true|false }
 function NS.GetLastSync()
     AlchemistsAnonymousDB = AlchemistsAnonymousDB or {}
     return AlchemistsAnonymousDB.syncLast
@@ -46,6 +55,10 @@ end
 
 function NS.IsSyncEnabled()
     return NS.GetSettings().syncEnabled ~= false
+end
+
+function NS.IsAutoSyncEnabled()
+    return NS.IsSyncEnabled() and NS.GetSettings().autoSync ~= false
 end
 
 function NS.IsSyncTrusted(name)
@@ -69,6 +82,7 @@ sender:SetScript("OnUpdate", function(self, elapsed)
     local m = table.remove(outbox, 1)
     if m then
         SendAddonMessage(PREFIX, m.text, "WHISPER", m.target)
+        recentSend[m.target:lower()] = GetTime()
     end
     if #outbox == 0 then self:Hide() end
 end)
@@ -96,7 +110,7 @@ local function BuildOwnRecords()
     return recs
 end
 
-local function SendOwnData(target, sess, wantReply)
+local function SendOwnData(target, sess, wantReply, quiet)
     local recs = BuildOwnRecords()
     local chunk = {}
     local len = 0
@@ -111,8 +125,60 @@ local function SendOwnData(target, sess, wantReply)
     if #chunk > 0 then
         Queue(target, "D", sess, table.concat(chunk, ";"))
     end
-    Queue(target, "E", sess, tostring(#recs), wantReply and "1" or "0")
+    Queue(target, "E", sess, tostring(#recs), wantReply and "1" or "0", quiet and "1" or "0")
 end
+
+local function NewSess()
+    return tostring(math.random(100000, 999999))
+end
+
+-- Ping every roster alt that isn't on this account. Offline ones just fail
+-- (the server's "No player named" reply is hidden below).
+function NS.AutoSyncPing()
+    if not NS.IsAutoSyncEnabled() then return 0 end
+    local node = NS.GetRealmData()
+    local me = (Norm(UnitName("player")) or ""):lower()
+    local sess = NewSess()
+    local count = 0
+    for i = 1, #(node.roster or {}) do
+        local name = Norm(node.roster[i].name)
+        local lname = name and name:lower()
+        if lname and lname ~= me and not node.knownChars[name] then
+            Queue(name, "P", sess)
+            count = count + 1
+        end
+    end
+    return count
+end
+
+-- Push this character's changed cooldown to alts already seen online
+local function PushToPeers()
+    if not NS.IsAutoSyncEnabled() then return end
+    local sess = NewSess()
+    for _, name in pairs(peers) do
+        SendOwnData(name, sess, false, true)
+    end
+end
+
+local timer = CreateFrame("Frame")
+timer:Hide()
+local pingAt, pushAt
+timer:SetScript("OnUpdate", function(self)
+    local now = GetTime()
+    if pingAt and now >= pingAt then pingAt = nil; NS.AutoSyncPing() end
+    if pushAt and now >= pushAt then pushAt = nil; PushToPeers() end
+    if not pingAt and not pushAt then self:Hide() end
+end)
+timer:RegisterEvent("PLAYER_LOGIN")
+timer:SetScript("OnEvent", function(self)
+    pingAt = GetTime() + PING_DELAY
+    self:Show()
+end)
+NS.RegisterCallback("OWN_COOLDOWNS_CHANGED", function()
+    if not next(peers) then return end
+    pushAt = GetTime() + PUSH_DELAY
+    timer:Show()
+end)
 
 function NS.StartSync(targetRaw)
     if not NS.IsSyncEnabled() then
@@ -128,7 +194,7 @@ function NS.StartSync(targetRaw)
         NS.Print("That's this character. Enter a character on your other account.")
         return false
     end
-    local sess = tostring(math.random(100000, 999999))
+    local sess = NewSess()
     pendingOut[target:lower()] = { sess = sess, at = GetTime(), name = target }
     NS.GetSettings().syncLastTarget = target
     SendOwnData(target, sess, true)
@@ -173,7 +239,7 @@ receiver:SetScript("OnEvent", function(self, event, prefix, message, channel, fr
     if not fromName or fromName:lower() == (Norm(UnitName("player")) or ""):lower() then return end
     local lname = fromName:lower()
 
-    local kind, sess, a1, a2 = strsplit(SEP, message)
+    local kind, sess, a1, a2, a3 = strsplit(SEP, message)
     if not kind or not sess then return end
 
     local pend = pendingOut[lname]
@@ -189,7 +255,17 @@ receiver:SetScript("OnEvent", function(self, event, prefix, message, channel, fr
     end
 
     if not isReply and not NS.IsSyncTrusted(fromName) then
-        if kind == "E" then Queue(fromName, "N", sess) end
+        if kind == "E" and a3 ~= "1" then Queue(fromName, "N", sess) end
+        return
+    end
+
+    if kind == "P" then
+        -- A trusted alt just logged in: start a quiet two-way sync with it
+        if not NS.IsAutoSyncEnabled() then return end
+        peers[lname] = fromName
+        local s = NewSess()
+        pendingOut[lname] = { sess = s, at = GetTime(), name = fromName, quiet = true }
+        SendOwnData(fromName, s, true, true)
         return
     end
 
@@ -204,14 +280,16 @@ receiver:SetScript("OnEvent", function(self, event, prefix, message, channel, fr
         local buf = inbound[key] or { recs = {} }
         inbound[key] = nil
         local applied = ApplyRecords(buf.recs, fromName)
+        local quiet = (a3 == "1") or (isReply and pend.quiet)
         if isReply then pendingOut[lname] = nil end
-        NS.Print(string.format("Synced %d character%s from %s.", applied, applied == 1 and "" or "s", fromName))
-        AlchemistsAnonymousDB.syncLast = { name = fromName, at = time() }
+        peers[lname] = fromName
+        NS.Print(string.format("Synced %d character%s from %s%s.", applied, applied == 1 and "" or "s", fromName, quiet and " (auto)" or ""))
+        AlchemistsAnonymousDB.syncLast = { name = fromName, at = time(), auto = quiet and true or false }
         NS.FireCallback("SETTINGS_CHANGED")
         NS.FireCallback("ROSTER_CHANGED")
         NS.FireCallback("COOLDOWNS_UPDATED")
         if a2 == "1" then
-            SendOwnData(fromName, sess, false)
+            SendOwnData(fromName, sess, false, quiet)
         end
     end
 end)
@@ -227,7 +305,7 @@ watchdog:SetScript("OnUpdate", function(self, elapsed)
     for lname, p in pairs(pendingOut) do
         if now - p.at > REPLY_TIMEOUT + #outbox * SEND_INTERVAL then
             pendingOut[lname] = nil
-            NS.Print("No sync reply from " .. p.name .. ". Check they're online on your other account (same realm and faction) with sync turned on.")
+            if not p.quiet then NS.Print("No sync reply from " .. p.name .. ". Check they're online on your other account (same realm and faction) with sync turned on.") end
         end
     end
 end)
@@ -242,6 +320,8 @@ end
 
 local function IsSyncTarget(lname)
     if pendingOut[lname] then return true end
+    -- Only right after we whispered them, so your own whispers still get the error
+    if recentSend[lname] and GetTime() - recentSend[lname] < 10 then return true end
     for i = 1, #outbox do
         if outbox[i].target:lower() == lname then return true end
     end
@@ -256,10 +336,13 @@ if notFoundPattern and ChatFrame_AddMessageEventFilter then
         for i = #outbox, 1, -1 do
             if outbox[i].target:lower() == lname then table.remove(outbox, i) end
         end
+        peers[lname] = nil
         local p = pendingOut[lname]
         if p then
             pendingOut[lname] = nil
-            NS.Print(p.name .. " isn't online. Log in on that character first, then sync.")
+            if not p.quiet then
+                NS.Print(p.name .. " isn't online. Log in on that character first, then sync.")
+            end
         end
         return true
     end)

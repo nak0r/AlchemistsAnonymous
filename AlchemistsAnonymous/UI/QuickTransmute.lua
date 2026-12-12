@@ -188,13 +188,16 @@ local function BuildQuickTransmuteFrame()
         if not entries or #entries == 0 then
             GameTooltip:AddLine(emptyText, 0.65, 0.68, 0.74)
         else
+            local anyUnverified = false
             for i = 1, #entries do
                 local e = entries[i]
                 local cHex = (e.classFile and NS.CLASS_COLORS and NS.CLASS_COLORS[e.classFile]) or "E6E8ED"
-                local statusStr = e.onCD
-                    and ("|cffe56666" .. NS.FormatCooldown(e.rem) .. "|r")
-                    or "|cff6bd184Ready|r"
+                local statusStr = NS.FormatCooldownStatus(e.onCD, e.rem, e.unverified)
                 GameTooltip:AddDoubleLine(string.format("|cff%s%s|r", cHex, e.name), statusStr, 0.85, 0.88, 0.92, 0.85, 0.88, 0.92)
+                anyUnverified = anyUnverified or e.unverified
+            end
+            if anyUnverified then
+                GameTooltip:AddLine(NS.READY_UNVERIFIED_TIP, 0.56, 0.58, 0.62, true)
             end
         end
         GameTooltip:Show()

@@ -432,3 +432,103 @@ function NS.PlaceWindowClear(frame, opts)
     end
     return true
 end
+
+-- Thin themed scrollbar. onScroll(newOffset) is called when the user drags the
+-- thumb or clicks the track; the owner clamps, stores the offset and refreshes.
+-- Call sb:SetScrollState(offset, maxOffset, visible, total) on every refresh;
+-- the bar hides itself when maxOffset <= 0.
+function NS.CreateFlatScrollbar(parent, width, height, onScroll)
+    local sb = CreateFrame("Frame", nil, parent)
+    sb:SetSize(width, height)
+    sb:SetFrameLevel(parent:GetFrameLevel() + 5)
+    sb:EnableMouse(true)
+    sb.offset, sb.maxOffset, sb.visible, sb.total = 0, 0, 0, 0
+
+    sb.bg = sb:CreateTexture(nil, "BACKGROUND")
+    sb.bg:SetAllPoints()
+
+    local thumb = CreateFrame("Button", nil, sb)
+    thumb:SetWidth(width)
+    thumb:SetPoint("TOP", 0, 0)
+    thumb.tex = thumb:CreateTexture(nil, "ARTWORK")
+    thumb.tex:SetAllPoints()
+    sb.thumb = thumb
+
+    function sb:UpdateLook()
+        local t = NS.GetActiveTheme()
+        self.bg:SetTexture(t.borderColor[1], t.borderColor[2], t.borderColor[3], 0.6)
+        local a = thumb.dragging and 1 or (thumb.hover and 0.95 or 0.7)
+        thumb.tex:SetTexture(t.accentColor[1], t.accentColor[2], t.accentColor[3], a)
+    end
+
+    function sb:SetScrollState(offset, maxOffset, visible, total)
+        self.offset, self.maxOffset, self.visible, self.total = offset, maxOffset, visible, total
+        if maxOffset <= 0 then
+            self:Hide()
+            return
+        end
+        self:UpdateLook()
+        local trackH = self:GetHeight()
+        local thumbH = math.max(16, math.floor(trackH * visible / math.max(total, 1)))
+        if thumbH > trackH then thumbH = trackH end
+        thumb:SetHeight(thumbH)
+        thumb:ClearAllPoints()
+        thumb:SetPoint("TOP", self, "TOP", 0, -((trackH - thumbH) * offset / maxOffset))
+        self:Show()
+    end
+
+    sb:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" or self.maxOffset <= 0 then return end
+        local _, cy = GetCursorPosition()
+        cy = cy / self:GetEffectiveScale()
+        local page = math.max(1, self.visible)
+        local top, bottom = thumb:GetTop(), thumb:GetBottom()
+        if top and cy > top then
+            onScroll(self.offset - page)
+        elseif bottom and cy < bottom then
+            onScroll(self.offset + page)
+        end
+    end)
+
+    local function StopDrag(self)
+        self.dragging = nil
+        self:SetScript("OnUpdate", nil)
+        sb:UpdateLook()
+    end
+    thumb:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" or sb.maxOffset <= 0 then return end
+        local _, cy = GetCursorPosition()
+        self.dragging = true
+        self.startY = cy / self:GetEffectiveScale()
+        self.startPos = (sb:GetTop() or 0) - (self:GetTop() or 0)
+        sb:UpdateLook()
+        self:SetScript("OnUpdate", function(selfT)
+            local _, y = GetCursorPosition()
+            y = y / selfT:GetEffectiveScale()
+            local range = sb:GetHeight() - selfT:GetHeight()
+            if range <= 0 then return end
+            local pos = math.max(0, math.min(range, selfT.startPos + (selfT.startY - y)))
+            local newOffset = math.floor(pos / range * sb.maxOffset + 0.5)
+            if newOffset ~= sb.offset then
+                onScroll(newOffset)
+            end
+        end)
+    end)
+    thumb:SetScript("OnMouseUp", StopDrag)
+    thumb:SetScript("OnHide", function(self) if self.dragging then StopDrag(self) end end)
+    thumb:SetScript("OnEnter", function(self) self.hover = true; sb:UpdateLook() end)
+    thumb:SetScript("OnLeave", function(self) self.hover = nil; sb:UpdateLook() end)
+
+    sb:Hide()
+    return sb
+end
+
+-- Status text for an alt's cooldown: red time left, green "Ready", or grey
+-- "Ready?" when the cooldown ran out without the addon seeing the alt since.
+NS.READY_UNVERIFIED_TIP = "Ready? = saved cooldown has ended, but this alt hasn't been logged on since. Log on to confirm."
+function NS.FormatCooldownStatus(onCD, rem, unverified, readyText)
+    if onCD then return "|cffe56666" .. NS.FormatCooldown(rem) .. "|r" end
+    readyText = readyText or "Ready"
+    if unverified then return "|cff8e939e" .. readyText .. "?|r" end
+    return "|cff6bd184" .. readyText .. "|r"
+end

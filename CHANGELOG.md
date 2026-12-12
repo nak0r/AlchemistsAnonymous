@@ -2,6 +2,20 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.33] - 2026-12-12
+
+### Added
+* **Auto-sync (`Sync.lua`, `Roster.lua`, `UI/SettingsTab.lua`):** On login, roster alts from your other accounts that are online are synced automatically, and new cooldowns are pushed to them after you craft. Toggle in Settings (on by default). Chat and Settings show each sync's alt, time and whether it was manual or auto.
+* **Scrollbars (`UI/Widgets.lua`, `UI/MainFrame.lua`, `UI/QueuePopout.lua`, `UI/LogTab.lua`, `UI/SettingsTab.lua`):** Step 1, Step 2, Mail Queue Details, History Log and the Settings alt roster have a shared thin scrollbar. Drag the thumb, or click the track to page.
+
+### Changed
+* **Unconfirmed Ready (`Roster.lua`, `UI/*`):** An alt whose saved cooldown ran out without being logged on since shows a grey **Ready?** instead of green **Ready**.
+* **Wider Main Window (`UI/MainFrame.lua`):** 24px wider so Steps 1 and 2 fit their scrollbars.
+* **Mail Queue Spacing (`UI/QueuePopout.lua`):** Entries are slightly tighter, so four 4-item alts fit without scrolling. Up to 12 items per alt are listed (was 6).
+
+### Fixed
+* **Saved Cooldowns (`Transmute.lua`, `Roster.lua`, `Core.lua`):** Early-login entries are merged instead of replacing saved cooldowns.
+
 ## [0.4.32] - 2026-12-12
 
 ### Fixed

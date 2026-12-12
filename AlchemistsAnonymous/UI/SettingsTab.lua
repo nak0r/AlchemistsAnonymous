@@ -7,10 +7,10 @@ local subjectBox
 local ROSTER_ROWS = 14
 local rosterRowsUI = {}
 local rosterOffset = 0
-local rosterCountFS, rosterScrollFS
+local rosterCountFS, rosterScrollFS, rosterScrollBar
 
 -- Account sync controls
-local syncEnableBox, syncStatusFS
+local syncEnableBox, syncStatusFS, autoSyncBox
 
 local function FormatAgo(at)
     local d = math.max(0, time() - (tonumber(at) or 0))
@@ -24,7 +24,10 @@ local function RefreshSyncStatus()
     if not syncStatusFS then return end
     local last = NS.GetLastSync and NS.GetLastSync()
     if last and last.name and last.at then
-        syncStatusFS:SetText(string.format("|cff8e939eLast sync:|r |cffe6e8ed%s|r |cff8e939e· %s|r", last.name, FormatAgo(last.at)))
+        local mode = (last.auto == true and "auto") or (last.auto == false and "manual") or nil
+        local when = date("%Y%m%d", last.at) == date("%Y%m%d") and date("%H:%M", last.at) or date("%b %d %H:%M", last.at)
+        syncStatusFS:SetText(string.format("|cff8e939eLast sync:|r |cffe6e8ed%s|r%s |cff8e939e· %s · %s|r",
+            last.name, mode and (" |cff8e939e(" .. mode .. ")|r") or "", when, FormatAgo(last.at)))
     else
         syncStatusFS:SetText("|cff8e939eLast sync: never|r")
     end
@@ -33,6 +36,10 @@ end
 local function RefreshSyncSection()
     if not syncEnableBox then return end
     syncEnableBox:SetChecked((NS.IsSyncEnabled and NS.IsSyncEnabled()) and true or false)
+    if autoSyncBox then
+        autoSyncBox:SetChecked(NS.GetSettings().autoSync ~= false)
+        if NS.IsSyncEnabled and NS.IsSyncEnabled() then autoSyncBox:Enable() else autoSyncBox:Disable() end
+    end
     RefreshSyncStatus()
 end
 
@@ -77,6 +84,9 @@ local function RefreshRosterList()
 
     if rosterCountFS then
         rosterCountFS:SetText(string.format("|cff8e939e(%d alt%s)|r", total, total == 1 and "" or "s"))
+    end
+    if rosterScrollBar then
+        rosterScrollBar:SetScrollState(rosterOffset, maxOffset, ROSTER_ROWS, total)
     end
     if rosterScrollFS then
         if total > ROSTER_ROWS then
@@ -234,7 +244,7 @@ function NS.BuildSettingsTab(parent)
 
     local list = CreateFrame("Frame", nil, panel)
     list:SetPoint("TOPLEFT", 396, -36)
-    list:SetSize(360, ROSTER_ROWS * 22 + 6)
+    list:SetSize(372, ROSTER_ROWS * 22 + 6)
     NS.ApplyThemedSurface(list, "input")
     list:EnableMouseWheel(true)
     list:SetScript("OnMouseWheel", function(self, delta)
@@ -281,6 +291,12 @@ function NS.BuildSettingsTab(parent)
         rosterRowsUI[i] = row
     end
 
+    rosterScrollBar = NS.CreateFlatScrollbar(list, 6, ROSTER_ROWS * 22 - 2, function(newOffset)
+        rosterOffset = newOffset
+        RefreshRosterList()
+    end)
+    rosterScrollBar:SetPoint("TOPLEFT", 360, -4)
+
     rosterScrollFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     rosterScrollFS:SetPoint("TOP", list, "BOTTOM", 0, -4)
 
@@ -303,10 +319,23 @@ function NS.BuildSettingsTab(parent)
     end)
     syncEnableBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    autoSyncBox = NS.CreateDarkCheckbox(panel, "Auto-sync", function(v)
+        NS.GetSettings().autoSync = v and true or false
+        if v and NS.AutoSyncPing then NS.AutoSyncPing() end
+    end)
+    autoSyncBox:SetPoint("LEFT", syncEnableBox, "RIGHT", 70, 0)
+    autoSyncBox:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Auto-sync", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("On login and after crafting. On login, quietly checks which roster alts from your other accounts are online and syncs with them. After you craft, the new cooldown is sent to those alts. Each account needs the other's characters in its roster.", 0.78, 0.80, 0.85, true)
+        GameTooltip:Show()
+    end)
+    autoSyncBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     -- Small status text: when the last sync happened and with whom
     syncStatusFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    syncStatusFS:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -28, -382)
-    syncStatusFS:SetJustifyH("RIGHT")
+    syncStatusFS:SetPoint("TOPLEFT", panel, "TOPLEFT", 396, -402)
+    syncStatusFS:SetJustifyH("LEFT")
     -- Keep the "x m ago" fresh while the tab is open
     local statusTicker = CreateFrame("Frame", nil, panel)
     local tick = 0

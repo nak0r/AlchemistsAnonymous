@@ -77,8 +77,16 @@ function NS.RecordCurrentCharacter()
     if faction ~= "Neutral" and AlchemistsAnonymousDB and AlchemistsAnonymousDB.realms
        and AlchemistsAnonymousDB.realms[realm] and AlchemistsAnonymousDB.realms[realm]["Neutral"] then
         local neutralChars = AlchemistsAnonymousDB.realms[realm]["Neutral"].knownChars
-        if neutralChars and neutralChars[norm] then
-            prev = neutralChars[norm]
+        local n = neutralChars and neutralChars[norm]
+        if n then
+            -- Merge rather than replace, so saved cooldowns aren't lost
+            for k, v in pairs(n) do
+                if k == "transmuteCDUntil" or k == "icyPrismCDUntil" then
+                    prev[k] = math.max(tonumber(prev[k]) or 0, tonumber(v) or 0)
+                elseif prev[k] == nil then
+                    prev[k] = v
+                end
+            end
             neutralChars[norm] = nil
         end
     end
@@ -383,6 +391,15 @@ function NS.GetCharInfo(charName)
     return node.syncedChars and (node.syncedChars[norm] or node.syncedChars[charName])
 end
 
+-- True when a saved cooldown has run out but the addon hasn't seen the
+-- character since, so "ready" is a guess (it may have crafted unseen).
+local function IsUnverifiedReady(info, untilTs, isCurrent)
+    if isCurrent or not info or untilTs <= 0 or untilTs > time() then return false end
+    local seen = math.max(tonumber(info.lastSeen) or 0, tonumber(info.cdUpdatedAt) or 0)
+    return seen < untilTs
+end
+NS.IsUnverifiedReady = IsUnverifiedReady
+
 function NS.GetCharacterCooldowns(charName)
     if not charName or charName == "" then
         return {
@@ -457,6 +474,8 @@ function NS.GetCharacterCooldowns(charName)
         transmuteRem = hasAlch and txRem or 0,
         icyPrismOnCD = hasJC and (ipRem > 0),
         icyPrismRem = hasJC and ipRem or 0,
+        transmuteUnverified = hasAlch and txRem <= 0 and IsUnverifiedReady(info, txUntil, isCurrentPlayer),
+        icyPrismUnverified = hasJC and ipRem <= 0 and IsUnverifiedReady(info, ipUntil, isCurrentPlayer),
         hasAlchemy = hasAlch,
         hasJewelcrafting = hasJC,
         hasData = (info.cdUpdatedAt ~= nil or txUntil > 0 or ipUntil > 0 or hasAlch or hasJC),
@@ -532,6 +551,7 @@ function NS.GetAccountCooldownSummary()
                         hasProf = true,
                         onCD = onCD,
                         rem = txRem,
+                        unverified = (not onCD) and IsUnverifiedReady(info, txUntil, isCurrent),
                     })
                 end
 
@@ -566,6 +586,7 @@ function NS.GetAccountCooldownSummary()
                         hasProf = true,
                         onCD = ipOnCD,
                         rem = ipRem,
+                        unverified = (not ipOnCD) and IsUnverifiedReady(info, ipUntil, isCurrent),
                     })
                 end
             end
@@ -573,9 +594,11 @@ function NS.GetAccountCooldownSummary()
     end
 
     -- Ready alts first, then least cooldown remaining; ties alphabetical
+    -- (confirmed Ready before unconfirmed "Ready?")
     local function ByCooldown(a, b)
         local ra, rb = a.onCD and a.rem or 0, b.onCD and b.rem or 0
         if ra ~= rb then return ra < rb end
+        if (a.unverified and true or false) ~= (b.unverified and true or false) then return not a.unverified end
         return a.name:lower() < b.name:lower()
     end
     table.sort(txAlts, ByCooldown)
@@ -642,9 +665,15 @@ function NS.SyncCurrentCharacterCooldowns()
     prev.hasAlchemy       = hasAlch
     prev.hasJewelcrafting = hasJC
     prev.classFile        = classFile or prev.classFile
+    -- A new cooldown (not just read drift) gets pushed to online alts (Sync.lua)
+    local oldTx = tonumber(prev.transmuteCDUntil) or 0
+    local oldIp = tonumber(prev.icyPrismCDUntil) or 0
+    local changed = (txUntil > now and math.abs(txUntil - oldTx) > 120)
+        or (ipUntil > now and math.abs(ipUntil - oldIp) > 120)
     prev.transmuteCDUntil = txUntil
     prev.icyPrismCDUntil  = ipUntil
     prev.cdUpdatedAt      = now
     prev.lastSeen         = now
     node.knownChars[norm] = prev
+    if changed then NS.FireCallback("OWN_COOLDOWNS_CHANGED") end
 end
