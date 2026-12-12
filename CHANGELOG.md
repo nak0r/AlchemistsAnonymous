@@ -2,6 +2,11 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.27] - 2026-12-11
+
+### Fixed
+* **Alt Name Validation (`Roster.lua`):** Roster adds now require a valid WoW character name (2-12 letters, accented letters allowed, no digits/spaces/symbols, no letter three times in a row) via `NS.ValidateCharacterName()`; rejected **+ Add** entries print the reason in chat.
+
 ## [0.4.26] - 2026-12-11
 
 ### Added
