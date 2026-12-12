@@ -11,7 +11,6 @@ local rosterOffset = 0
 local stepBadges = {}
 
 local cdLabel, rosterBoxScrollLabel
-local itemSelectBtn, itemSelectIcon, itemSelectNameFS, itemSelectCountFS
 local stackValueText, stackDecBtn, stackIncBtn
 local addEditBox, clearOverridesBtn, selectAllCheck
 local addSelectedQueueBtn, clearQueueBtn, queueDetailsBtn, qRecipientsValFS, qItemsValFS, qStockValFS, qStatusValFS, qFooterFS
@@ -19,7 +18,7 @@ local sendBtn, retryBtn, skipBtn
 local itemPickerMenu, itemPickerRows, itemPickerTargetAltIndex, itemPickerOffset = nil, {}, nil, 0
 local currentTabKey = "batch"
 
-local DISPATCH_VISIBLE_ROWS = 6
+local DISPATCH_VISIBLE_ROWS = 7
 local ROSTER_VISIBLE_ROWS = 7
 
 local function UpdateTabStyles()
@@ -191,24 +190,6 @@ local function RefreshDispatchStep()
     local settings = NS.GetSettings()
     local defaultItemID = settings.dispatchItemID or NS.SCARLET_RUBY_ID
     local defaultStack = tonumber(settings.stackSize) or 5
-    local defaultCat = NS.GetCatalogEntry(defaultItemID)
-    local defaultQHex = NS.QUALITY_COLORS[defaultCat.quality or 1] or "FFFFFF"
-    local available = NS.GetItemBagCount(defaultItemID)
-
-    if itemSelectBtn then
-        itemSelectBtn:SetFlatBorderColor(t.accentColor[1], t.accentColor[2], t.accentColor[3], 0.90)
-    end
-    if itemSelectIcon then
-        local tex = GetItemIcon(defaultItemID) or defaultCat.icon or "Interface\Icons\INV_Misc_Gem_Ruby_02"
-        itemSelectIcon:SetTexture(tex)
-    end
-    if itemSelectNameFS then
-        itemSelectNameFS:SetText("|cff" .. defaultQHex .. defaultCat.name .. "|r")
-    end
-    if itemSelectCountFS then
-        local cntCol = available > 0 and "|cff6bd184" or "|cffe56666"
-        itemSelectCountFS:SetText(string.format("%s(%d in bags)|r", cntCol, available))
-    end
 
     local items = NS.GetAvailableDispatchItems()
     local maxOffset = math.max(0, #items - DISPATCH_VISIBLE_ROWS)
@@ -976,37 +957,9 @@ local function BuildMainFrame()
     NS.ApplyThemedSurface(step1Box, "panel")
     CreateStepHeader(step1Box, 1, "STEP 1: DISPATCH ITEM", "SELECT ITEM & DEFAULT STACK")
 
-    itemSelectBtn = CreateFrame("Button", nil, step1Box)
-    itemSelectBtn:SetSize(216, 24)
-    itemSelectBtn:SetPoint("TOPLEFT", 10, -38)
-    NS.ApplyThemedSurface(itemSelectBtn, "input")
-
-    itemSelectIcon = itemSelectBtn:CreateTexture(nil, "ARTWORK")
-    itemSelectIcon:SetSize(15, 15)
-    itemSelectIcon:SetPoint("LEFT", 6, 0)
-    itemSelectIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    itemSelectIcon:SetTexture("Interface\Icons\INV_Misc_Gem_Ruby_02")
-
-    itemSelectNameFS = itemSelectBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    itemSelectNameFS:SetPoint("LEFT", itemSelectIcon, "RIGHT", 5, 0)
-    itemSelectNameFS:SetWidth(116)
-    itemSelectNameFS:SetJustifyH("LEFT")
-
-    itemSelectCountFS = itemSelectBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    itemSelectCountFS:SetPoint("RIGHT", -6, 0)
-
-    itemSelectBtn:SetScript("OnClick", function(self)
-        ToggleItemPickerMenu(self, nil)
-    end)
-    itemSelectBtn:SetScript("OnMouseWheel", function(self, delta)
-        NS.CycleDispatchItem(-delta)
-        RefreshAllBatchViews()
-    end)
-    itemSelectBtn:EnableMouseWheel(true)
-
     local listContainer = CreateFrame("Frame", nil, step1Box)
-    listContainer:SetSize(216, 158)
-    listContainer:SetPoint("TOPLEFT", 10, -66)
+    listContainer:SetSize(216, 183)
+    listContainer:SetPoint("TOPLEFT", 10, -38)
     listContainer:EnableMouseWheel(true)
     listContainer:SetScript("OnMouseWheel", function(self, delta)
         dispatchListOffset = dispatchListOffset - delta

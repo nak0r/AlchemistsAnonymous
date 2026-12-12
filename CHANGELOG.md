@@ -26,6 +26,7 @@ All notable changes to **AlchemistsAnonymous** will be documented in this file.
 * **Cooldown Tooltip Order (`Roster.lua`, `UI/MainFrame.lua`, `UI/QuickTransmute.lua`):** Transmute and Icy Prism tooltips list ready alts first, then by least time remaining; removed the tooltip title and the `CD` label, and right-aligned each alt's status (`AddDoubleLine`).
 * **Quick Transmute Counts With Other Profession Open (`Transmute.lua`):** Each recipe's full reagent list is saved (`reagentCache`) whenever its profession window is open and used for counts while it's closed, replacing the partial built-in lists that overcounted (e.g. Dreadstone, Eye of Zul with Jewelcrafting open).
 * **Built-in Reagent Lists (`Init.lua`):** Corrected `NS.TRANSMUTES` reagents to match the in-game recipes: epic gem transmutes now include their Eternal, Eye of Zul needs 3 Forest Emerald, and Icy Prism needs only Frozen Orb, Chalcedony, Shadow Crystal, and Dark Jade.
+* **Step 1 Selected Item Row Removed (`UI/MainFrame.lua`):** Dropped the redundant selected-item button above the dispatch list (the list already highlights the selection) and moved the list up, showing 7 items instead of 6.
 
 ## [0.4.24] - 2026-12-11
 
