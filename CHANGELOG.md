@@ -2,6 +2,11 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.32] - 2026-12-12
+
+### Fixed
+* **Blocked Transmute with Skillet (`Transmute.lua`):** If the profession window loads after the click has finished (e.g. Skillet's recipe scan), the recipe is now selected with a "Click again to craft" message instead of a blocked `DoTradeSkill` call. A queued recipe now expires after 5 seconds.
+
 ## [0.4.31] - 2026-12-12
 
 ### Fixed

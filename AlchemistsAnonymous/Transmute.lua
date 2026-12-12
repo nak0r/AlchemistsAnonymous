@@ -238,6 +238,7 @@ end
 
 local pendingRecipe = nil
 local pendingAttempts = 0
+local pendingExpires = 0
 
 local function ExecuteRecipeAtIndex(recipe, skillIndex)
     local actualName = select(1, GetTradeSkillInfo(skillIndex)) or recipe.spellName
@@ -254,6 +255,10 @@ end
 
 function NS.ProcessPendingRecipe()
     if not pendingRecipe then return end
+    if GetTime() > pendingExpires then
+        pendingRecipe = nil
+        return
+    end
     local recipe = pendingRecipe
     local prof = recipe.profession or "Alchemy"
     if not NS.IsProfessionOpen(prof) then
@@ -276,7 +281,17 @@ function NS.ProcessPendingRecipe()
 
     pendingRecipe = nil
     pendingAttempts = 0
-    ExecuteRecipeAtIndex(recipe, skillIndex)
+    -- DoTradeSkill only works during the click. If the window took too long
+    -- to load (e.g. Skillet's scan), select the recipe and ask for a second click.
+    if NS._inClick then
+        ExecuteRecipeAtIndex(recipe, skillIndex)
+    else
+        SelectTradeSkill(skillIndex)
+        if TradeSkillFrame_SetSelection then
+            TradeSkillFrame_SetSelection(skillIndex)
+        end
+        NS.Print(recipe.spellName .. " selected. Click again to craft.")
+    end
 end
 
 function NS.TriggerTransmute(recipe)
@@ -298,7 +313,10 @@ function NS.TriggerTransmute(recipe)
     if not NS.IsProfessionOpen(prof) then
         pendingRecipe = recipe
         pendingAttempts = 0
+        pendingExpires = GetTime() + 5
+        NS._inClick = true
         CastSpellByName(prof)
+        NS._inClick = false
         return true
     end
 
