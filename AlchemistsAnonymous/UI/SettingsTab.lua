@@ -2,6 +2,92 @@ local addonName, NS = ...
 
 local settingsPanel, delayValueFS, themeBtn, boxes = nil, nil, nil, {}
 
+-- Alt roster manager (right column): every alt with Sync and x (remove)
+local ROSTER_ROWS = 14
+local rosterRowsUI = {}
+local rosterOffset = 0
+local rosterCountFS, rosterScrollFS
+
+-- Account sync controls
+local syncEnableBox, syncStatusFS
+
+local function FormatAgo(at)
+    local d = math.max(0, time() - (tonumber(at) or 0))
+    if d < 60 then return "just now" end
+    if d < 3600 then return string.format("%dm ago", math.floor(d / 60)) end
+    if d < 86400 then return string.format("%dh ago", math.floor(d / 3600)) end
+    return string.format("%dd ago", math.floor(d / 86400))
+end
+
+local function RefreshSyncStatus()
+    if not syncStatusFS then return end
+    local last = NS.GetLastSync and NS.GetLastSync()
+    if last and last.name and last.at then
+        syncStatusFS:SetText(string.format("|cff8e939eLast sync:|r |cffe6e8ed%s|r |cff8e939e· %s|r", last.name, FormatAgo(last.at)))
+    else
+        syncStatusFS:SetText("|cff8e939eLast sync: never|r")
+    end
+end
+
+local function RefreshSyncSection()
+    if not syncEnableBox then return end
+    syncEnableBox:SetChecked((NS.IsSyncEnabled and NS.IsSyncEnabled()) and true or false)
+    RefreshSyncStatus()
+end
+
+local function RefreshRosterList()
+    if #rosterRowsUI == 0 then return end
+    local node = NS.GetRealmData()
+    local roster = (node and node.roster) or {}
+    local total = #roster
+    local maxOffset = math.max(0, total - ROSTER_ROWS)
+    if rosterOffset > maxOffset then rosterOffset = maxOffset end
+    if rosterOffset < 0 then rosterOffset = 0 end
+
+    for i = 1, ROSTER_ROWS do
+        local row = rosterRowsUI[i]
+        local idx = i + rosterOffset
+        local entry = roster[idx]
+        if entry then
+            local charInfo = NS.GetCharInfo(entry.name)
+            local classHex = (charInfo and charInfo.classFile and NS.CLASS_COLORS[charInfo.classFile]) or "D8DCE3"
+            row.nameFS:SetText(string.format("|cff%s%s|r", classHex, entry.name))
+            row.syncBtn.altName = entry.name
+            if NS.IsSyncEnabled and NS.IsSyncEnabled() then row.syncBtn:Enable() else row.syncBtn:Disable() end
+            row.syncBtn:SetScript("OnClick", function()
+                NS.StartSync(entry.name)
+            end)
+            row.delBtn.altName = entry.name
+            row.delBtn:SetScript("OnClick", function()
+                -- Look the name up again in case the roster changed under us
+                local r = NS.GetRealmData().roster or {}
+                for k = 1, #r do
+                    if r[k].name == entry.name then
+                        NS.RemoveAltFromRoster(k)
+                        break
+                    end
+                end
+            end)
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+
+    if rosterCountFS then
+        rosterCountFS:SetText(string.format("|cff8e939e(%d alt%s)|r", total, total == 1 and "" or "s"))
+    end
+    if rosterScrollFS then
+        if total > ROSTER_ROWS then
+            rosterScrollFS:SetText(string.format("|cff8e939e%d-%d/%d (Scroll)|r", rosterOffset + 1, math.min(total, rosterOffset + ROSTER_ROWS), total))
+        elseif total == 0 then
+            rosterScrollFS:SetText("|cff8e939eNo alts yet. Add them in Step 2 or with Import.|r")
+        else
+            rosterScrollFS:SetText("")
+        end
+    end
+end
+
 function NS.RefreshSettingsTab()
     if not settingsPanel or not settingsPanel:IsShown() then return end
     local s = NS.GetSettings()
@@ -13,12 +99,12 @@ function NS.RefreshSettingsTab()
         delayValueFS:SetText(string.format("|cffb4b8c2Send Delay:|r |cffd9ba66%.1fs|r", s.baseDelay or 1.2))
     end
     if boxes.allowAllBagItems then boxes.allowAllBagItems:SetChecked(s.allowAllBagItems and true or false) end
-    if boxes.autoOpenMail then boxes.autoOpenMail:SetChecked(s.autoOpenMail and true or false) end
-    if boxes.dockToMail then boxes.dockToMail:SetChecked(s.dockToMail and true or false) end
-    if boxes.autoOpenAlchemy then boxes.autoOpenAlchemy:SetChecked(s.autoOpenAlchemy and true or false) end
+    if boxes.quickMailAutoOpen then boxes.quickMailAutoOpen:SetChecked(s.quickMailAutoOpen ~= false) end
     if boxes.showQuickTransmuteOnLogin then boxes.showQuickTransmuteOnLogin:SetChecked(s.showQuickTransmuteOnLogin and true or false) end
     if boxes.autoDisableSent then boxes.autoDisableSent:SetChecked(s.autoDisableSent and true or false) end
     if boxes.autoSkipOnFail then boxes.autoSkipOnFail:SetChecked(s.autoSkipOnFail and true or false) end
+    RefreshRosterList()
+    RefreshSyncSection()
 end
 
 function NS.BuildSettingsTab(parent)
@@ -49,41 +135,31 @@ function NS.BuildSettingsTab(parent)
     end)
     boxes.allowAllBagItems:SetPoint("TOPLEFT", 12, -48)
 
-    boxes.autoOpenMail = NS.CreateDarkCheckbox(panel, "Auto-open window at Mailbox", function(v)
-        NS.GetSettings().autoOpenMail = v
+    boxes.quickMailAutoOpen = NS.CreateDarkCheckbox(panel, "Auto-open Quick Mail at Mailbox (if main window is closed)", function(v)
+        NS.GetSettings().quickMailAutoOpen = v
     end)
-    boxes.autoOpenMail:SetPoint("TOPLEFT", 12, -82)
-
-    boxes.dockToMail = NS.CreateDarkCheckbox(panel, "Dock beside Mailbox frame when open", function(v)
-        NS.GetSettings().dockToMail = v
-    end)
-    boxes.dockToMail:SetPoint("TOPLEFT", 12, -110)
-
-    boxes.autoOpenAlchemy = NS.CreateDarkCheckbox(panel, "Auto-show window when opening Alchemy", function(v)
-        NS.GetSettings().autoOpenAlchemy = v
-    end)
-    boxes.autoOpenAlchemy:SetPoint("TOPLEFT", 12, -138)
+    boxes.quickMailAutoOpen:SetPoint("TOPLEFT", 12, -82)
 
     boxes.showQuickTransmuteOnLogin = NS.CreateDarkCheckbox(panel, "Show Quick Transmute panel once on login", function(v)
         NS.GetSettings().showQuickTransmuteOnLogin = v
     end)
-    boxes.showQuickTransmuteOnLogin:SetPoint("TOPLEFT", 12, -166)
+    boxes.showQuickTransmuteOnLogin:SetPoint("TOPLEFT", 12, -110)
 
     boxes.autoDisableSent = NS.CreateDarkCheckbox(panel, "Uncheck alt automatically after sending stack", function(v)
         NS.GetSettings().autoDisableSent = v
     end)
-    boxes.autoDisableSent:SetPoint("TOPLEFT", 12, -194)
+    boxes.autoDisableSent:SetPoint("TOPLEFT", 12, -138)
 
     boxes.autoSkipOnFail = NS.CreateDarkCheckbox(panel, "Auto-skip alt after max retries (instead of pausing)", function(v)
         NS.GetSettings().autoSkipOnFail = v
     end)
-    boxes.autoSkipOnFail:SetPoint("TOPLEFT", 12, -222)
+    boxes.autoSkipOnFail:SetPoint("TOPLEFT", 12, -166)
 
     delayValueFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    delayValueFS:SetPoint("TOPLEFT", 12, -256)
+    delayValueFS:SetPoint("TOPLEFT", 12, -200)
 
     local decBtn = NS.CreateWoWButton(panel, 36, 22, "-0.2", false)
-    decBtn:SetPoint("TOPLEFT", 180, -251)
+    decBtn:SetPoint("TOPLEFT", 180, -195)
     decBtn:SetScript("OnClick", function()
         local s = NS.GetSettings()
         s.baseDelay = math.max(0.4, (tonumber(s.baseDelay) or 1.2) - 0.2)
@@ -99,11 +175,11 @@ function NS.BuildSettingsTab(parent)
     end)
 
     local rosterToolsLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    rosterToolsLbl:SetPoint("TOPLEFT", 12, -292)
+    rosterToolsLbl:SetPoint("TOPLEFT", 12, -236)
     rosterToolsLbl:SetText("|cffb4b8c2Roster Import / Export:|r")
 
     local btnImpAcct = NS.CreateWoWButton(panel, 114, 22, "Import Acct", true)
-    btnImpAcct:SetPoint("TOPLEFT", 12, -314)
+    btnImpAcct:SetPoint("TOPLEFT", 12, -258)
     btnImpAcct:SetScript("OnClick", function()
         local added, skipped = NS.ImportCurrentAccount(false)
         NS.Print(string.format("Imported %d same-account alt(s) (%d skipped).", added, skipped))
@@ -122,6 +198,100 @@ function NS.BuildSettingsTab(parent)
         NS.FireCallback("OPEN_POPUP", "export")
     end)
 
+    -- Alt Roster manager (right column)
+    local rosterLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    rosterLbl:SetPoint("TOPLEFT", 396, -16)
+    rosterLbl:SetText("|cffb4b8c2Alt Roster:|r")
+
+    rosterCountFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    rosterCountFS:SetPoint("LEFT", rosterLbl, "RIGHT", 6, 0)
+
+    local list = CreateFrame("Frame", nil, panel)
+    list:SetPoint("TOPLEFT", 396, -36)
+    list:SetSize(360, ROSTER_ROWS * 22 + 6)
+    NS.ApplyThemedSurface(list, "input")
+    list:EnableMouseWheel(true)
+    list:SetScript("OnMouseWheel", function(self, delta)
+        rosterOffset = rosterOffset - delta
+        RefreshRosterList()
+    end)
+
+    for i = 1, ROSTER_ROWS do
+        local row = CreateFrame("Frame", nil, list)
+        row:SetSize(348, 20)
+        row:SetPoint("TOPLEFT", 6, -4 - ((i - 1) * 22))
+        NS.ApplyThemedSurface(row, "row")
+
+        row.nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.nameFS:SetPoint("LEFT", 8, 0)
+        row.nameFS:SetJustifyH("LEFT")
+
+        local delBtn = CreateFrame("Button", nil, row)
+        delBtn:SetSize(16, 16)
+        delBtn:SetPoint("RIGHT", -4, 0)
+        local delFS = delBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        delFS:SetPoint("CENTER")
+        delFS:SetText("|cffd96b6bx|r")
+        delBtn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Remove " .. (self.altName or "alt") .. " from roster", 0.90, 0.55, 0.45)
+            GameTooltip:Show()
+        end)
+        delBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        row.delBtn = delBtn
+
+        local syncBtn = NS.CreateWoWButton(row, 42, 16, "Sync", false)
+        syncBtn:SetPoint("RIGHT", delBtn, "LEFT", -6, 0)
+        syncBtn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Sync with " .. (self.altName or "this alt"), 0.92, 0.84, 0.52)
+            GameTooltip:AddLine("Swaps class and cooldown info with this character. It must be online on your other account (same realm and faction), and that account must have this character in its roster.", 0.78, 0.80, 0.85, true)
+            GameTooltip:Show()
+        end)
+        syncBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        row.syncBtn = syncBtn
+
+        row:Hide()
+        rosterRowsUI[i] = row
+    end
+
+    rosterScrollFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    rosterScrollFS:SetPoint("TOP", list, "BOTTOM", 0, -4)
+
+    -- Account Sync header: enable toggle + last-sync status (right column, under the roster)
+    local syncLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    syncLbl:SetPoint("TOPLEFT", 396, -382)
+    syncLbl:SetText("|cffb4b8c2Account Sync:|r")
+
+    syncEnableBox = NS.CreateDarkCheckbox(panel, "Enabled", function(v)
+        NS.GetSettings().syncEnabled = v and true or false
+        RefreshSyncSection()
+        RefreshRosterList()
+    end)
+    syncEnableBox:SetPoint("LEFT", syncLbl, "RIGHT", 10, 0)
+    syncEnableBox:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Account Sync", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("Shares class and cooldown info only, using the Sync button beside each alt. Syncs are accepted only from alts in your roster. When off, this account ignores incoming syncs.", 0.78, 0.80, 0.85, true)
+        GameTooltip:Show()
+    end)
+    syncEnableBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- Small status text: when the last sync happened and with whom
+    syncStatusFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    syncStatusFS:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -28, -382)
+    syncStatusFS:SetJustifyH("RIGHT")
+    -- Keep the "x m ago" fresh while the tab is open
+    local statusTicker = CreateFrame("Frame", nil, panel)
+    local tick = 0
+    statusTicker:SetScript("OnUpdate", function(self, elapsed)
+        tick = tick + elapsed
+        if tick >= 30 then
+            tick = 0
+            RefreshSyncStatus()
+        end
+    end)
+
     local resetBtn = NS.CreateWoWButton(panel, 130, 26, "Reset Defaults", false)
     resetBtn:SetPoint("BOTTOMLEFT", 12, 12)
     resetBtn:SetScript("OnClick", function()
@@ -130,5 +300,6 @@ function NS.BuildSettingsTab(parent)
     end)
 
     NS.RegisterCallback("SETTINGS_CHANGED", NS.RefreshSettingsTab)
+    NS.RegisterCallback("ROSTER_CHANGED", NS.RefreshSettingsTab)
     return panel
 end

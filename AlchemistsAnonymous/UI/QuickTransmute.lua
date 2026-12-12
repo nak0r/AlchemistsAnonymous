@@ -144,6 +144,7 @@ local function BuildQuickTransmuteFrame()
     f:EnableMouse(true)
     f:SetClampedToScreen(true)
     f:SetFrameStrata("DIALOG")
+    NS.RegisterWindow(f)
     NS.ApplyThemedSurface(f, "window", t.bgColor, t.accentColor)
     f:Hide()
 
@@ -319,6 +320,7 @@ function NS.ShowQuickTransmute()
     local f = BuildQuickTransmuteFrame()
     ApplyQuickTransmutePosition()
     f:Show()
+    NS.PlaceWindowClear(f)
     RefreshQuickTransmute()
 end
 
@@ -329,6 +331,7 @@ function NS.ToggleQuickTransmute()
     else
         ApplyQuickTransmutePosition()
         f:Show()
+        NS.PlaceWindowClear(f)
         RefreshQuickTransmute()
     end
 end

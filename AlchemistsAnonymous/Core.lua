@@ -47,6 +47,7 @@ function NS.GetRealmData(realm, faction)
 
     local node = AlchemistsAnonymousDB.realms[realm][faction]
     node.knownChars = node.knownChars or {}
+    node.syncedChars = node.syncedChars or {} -- other accounts' chars (Sync.lua)
     node.roster = node.roster or {}
     node.history = node.history or {}
     node.mailQueue = node.mailQueue or {}
@@ -91,8 +92,11 @@ local function HandleSlashCommand(msg)
         end
     elseif msg == "reset" then
         NS.ResetWindowPosition()
+    elseif msg:match("^sync") then
+        local target = msg:match("^sync%s+(%S+)") or NS.GetSettings().syncLastTarget
+        if NS.StartSync then NS.StartSync(target) end
     else
-        NS.Print("Commands: /aa (toggle), /aa show|hide, /aa quick, /aa log, /aa settings, /aa export, /aa import, /aa reset")
+        NS.Print("Commands: /aa (toggle), /aa show|hide, /aa quick, /aa log, /aa settings, /aa export, /aa import, /aa sync <name>, /aa reset")
     end
 end
 
@@ -141,10 +145,6 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         end
     elseif event == "MAIL_SHOW" then
         NS.FireCallback("MAIL_OPENED")
-        local s = NS.GetSettings()
-        if s.autoOpenMail then
-            NS.FireCallback("OPEN_TAB", "batch")
-        end
     elseif event == "MAIL_CLOSED" then
         NS.FireCallback("MAIL_ENDED")
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" then
@@ -158,10 +158,6 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             NS.ProcessPendingRecipe()
         end
         NS.FireCallback("TRADESKILL_CHANGED")
-        local s = NS.GetSettings()
-        if event == "TRADE_SKILL_SHOW" and s.autoOpenAlchemy and NS.IsAlchemyOpen and NS.IsAlchemyOpen() then
-            NS.FireCallback("SET_MAIN_FRAME_SHOWN", true)
-        end
     elseif event == "TRADE_SKILL_CLOSE" then
         NS.FireCallback("TRADESKILL_CHANGED")
     elseif event == "BAG_UPDATE" then

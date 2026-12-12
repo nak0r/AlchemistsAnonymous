@@ -2,7 +2,7 @@ local addonName, NS = ...
 
 local logPanel, summaryFS, filterBox, clearBtn, scrollHintFS, rowFrames = nil, nil, nil, nil, nil, {}
 local logOffset = 0
-local LOG_VISIBLE_ROWS = 12
+local LOG_VISIBLE_ROWS = 15 -- fills the tab down to the scroll hint
 
 local function FormatHistoryItemText(entry)
     local items = NS.GetHistoryEntryItems and NS.GetHistoryEntryItems(entry) or {}
@@ -49,7 +49,9 @@ function NS.RefreshHistoryTab()
             row:Show()
             local dt = date("%Y-%m-%d %H:%M", e.ts or time())
             row.timeFS:SetText("|cff8e939e" .. dt .. "|r")
-            row.altFS:SetText("|cffd9ba66" .. (e.recipient or "?") .. "|r")
+            local info = e.recipient and NS.GetCharInfo and NS.GetCharInfo(e.recipient)
+            local classHex = (info and info.classFile and NS.CLASS_COLORS[info.classFile]) or "D9BA66"
+            row.altFS:SetText("|cff" .. classHex .. (e.recipient or "?") .. "|r")
             local itemText, isMulti, items = FormatHistoryItemText(e)
             row.itemFS:SetText(itemText)
             row.historyEntry = e
@@ -107,7 +109,7 @@ function NS.BuildHistoryTab(parent)
 
     for i = 1, LOG_VISIBLE_ROWS do
         local row = CreateFrame("Frame", nil, panel)
-        row:SetSize(840, 22)
+        row:SetSize(752, 22)
         row:SetPoint("TOPLEFT", 4, -30 - ((i - 1) * 24))
         row:EnableMouse(true)
         row:EnableMouseWheel(true)

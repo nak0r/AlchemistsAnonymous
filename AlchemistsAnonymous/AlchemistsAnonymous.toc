@@ -2,7 +2,7 @@
 ## Title: AlchemistsAnonymous
 ## Notes: Account-wide profession cooldown tracking, Quick Transmute panel, and batch alt mail dispatcher.
 ## Author: nak0r
-## Version: 0.4.26
+## Version: 0.4.28
 ## SavedVariables: AlchemistsAnonymousDB
 
 Init.lua
@@ -11,10 +11,13 @@ History.lua
 Roster.lua
 Transmute.lua
 Mailer.lua
+Sync.lua
 UI\Widgets.lua
 UI\LogTab.lua
 UI\SettingsTab.lua
 UI\QueuePopout.lua
+UI\QueueReport.lua
 UI\Popups.lua
 UI\QuickTransmute.lua
 UI\MainFrame.lua
+UI\QuickMail.lua

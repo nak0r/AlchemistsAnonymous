@@ -5,9 +5,33 @@ local function NormalizeName(raw)
     local trimmed = raw:match("^%s*(.-)%s*$")
     if not trimmed or trimmed == "" then return nil end
     trimmed = trimmed:match("^([^%-]+)") or trimmed
-    if #trimmed == 0 or #trimmed > 12 then return nil end
+    if #trimmed == 0 or #trimmed > 24 then return nil end -- bytes; accented letters use 2
     local lower = trimmed:lower()
     return lower:sub(1, 1):upper() .. lower:sub(2)
+end
+
+-- WoW character name rules: 2-12 letters (accented letters allowed), no digits,
+-- spaces, or symbols, and no letter three times in a row.
+-- Returns the normalized name, or nil and a reason.
+function NS.ValidateCharacterName(raw)
+    local norm = NormalizeName(raw)
+    if not norm then return nil, "must be 2-12 letters" end
+    local count, prev, run = 0, nil, 0
+    for ch in norm:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        if #ch == 1 and not ch:match("%a") then
+            return nil, "letters only"
+        end
+        count = count + 1
+        local key = ch:lower()
+        if key == prev then
+            run = run + 1
+            if run >= 3 then return nil, "no letter three times in a row" end
+        else
+            prev, run = key, 1
+        end
+    end
+    if count < 2 or count > 12 then return nil, "must be 2-12 letters" end
+    return norm
 end
 
 local function PlayerHasProfessionSkill(profName)
@@ -86,9 +110,9 @@ local function FindRosterIndex(roster, normName)
 end
 
 function NS.AddAltToRoster(rawName, source)
-    local norm = NormalizeName(rawName)
+    local norm, why = NS.ValidateCharacterName(rawName)
     if not norm then
-        return false, "Invalid character name"
+        return false, "Invalid name '" .. tostring(rawName) .. "' (" .. why .. ")"
     end
     local playerName = NormalizeName(UnitName("player") or "")
     if playerName and norm:lower() == playerName:lower() then
@@ -112,11 +136,12 @@ end
 function NS.AddMultipleAlts(rawText, source)
     local added, skipped = 0, 0
     for token in tostring(rawText or ""):gmatch("[^,;%s]+") do
-        local ok = NS.AddAltToRoster(token, source or "Manual")
+        local ok, msg = NS.AddAltToRoster(token, source or "Manual")
         if ok then
             added = added + 1
         else
             skipped = skipped + 1
+            if msg and (source or "Manual") == "Manual" then NS.Print(msg) end
         end
     end
     return added, skipped
@@ -348,6 +373,16 @@ function NS.ImportAltsString(rawString)
     return true, string.format("Imported %d alt(s) (%d skipped/existing)", added, skipped)
 end
 
+-- Character info from this account, or from another account via Sync
+function NS.GetCharInfo(charName)
+    if not charName then return nil end
+    local node = NS.GetRealmData()
+    local norm = NormalizeName(charName) or charName
+    local own = node.knownChars and (node.knownChars[norm] or node.knownChars[charName])
+    if own then return own end
+    return node.syncedChars and (node.syncedChars[norm] or node.syncedChars[charName])
+end
+
 function NS.GetCharacterCooldowns(charName)
     if not charName or charName == "" then
         return {
@@ -361,8 +396,7 @@ function NS.GetCharacterCooldowns(charName)
         }
     end
     local norm = NormalizeName(charName) or charName
-    local node = NS.GetRealmData()
-    local info = node.knownChars and (node.knownChars[norm] or node.knownChars[charName])
+    local info = NS.GetCharInfo(charName)
     if not info then
         return {
             transmuteOnCD = false,
@@ -456,8 +490,15 @@ function NS.GetAccountCooldownSummary()
     local ipReadyCount, ipTotalTracked = 0, 0
     local txAlts, ipAlts = {}, {}
 
+    -- This account's characters plus any synced from your other accounts
+    local allChars = {}
+    for n, i in pairs(node.knownChars or {}) do allChars[n] = i end
+    for n, i in pairs(node.syncedChars or {}) do
+        if allChars[n] == nil then allChars[n] = i end
+    end
+
     if node.knownChars then
-        for charName, info in pairs(node.knownChars) do
+        for charName, info in pairs(allChars) do
             if type(info) == "table" then
                 local normChar = NormalizeName(charName) or charName
                 local isCurrent = (playerNorm ~= nil and normChar:lower() == playerNorm:lower())

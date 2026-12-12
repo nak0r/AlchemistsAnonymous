@@ -319,3 +319,116 @@ function NS.CreateDarkEditBox(parent, width, height, isMultiLine)
     end)
     return eb
 end
+
+-- ---------------------------------------------------------------------------
+-- Window stacking & placement
+-- Our windows share the DIALOG strata, so each one is made toplevel (a click or
+-- a fresh open brings it to the front), and a window that opens on top of
+-- another visible window is moved beside it when there is room on screen.
+-- ---------------------------------------------------------------------------
+local WINDOW_GAP = 6
+local managedWindows = {}
+local EXTERNAL_OBSTACLES = { "MailFrame", "TradeSkillFrame" }
+
+function NS.RegisterWindow(frame)
+    frame:SetToplevel(true)
+    managedWindows[frame] = true
+end
+
+-- Frame rect in UIParent units: left, bottom, right, top.
+local function GetRect(frame)
+    local l, b, w, h = frame:GetRect()
+    if not l then return nil end
+    local k = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return l * k, b * k, (l + w) * k, (b + h) * k
+end
+
+local function OverlapArea(al, ab, ar, at, bl, bb, br, bt)
+    local w = math.min(ar, br) - math.max(al, bl)
+    local h = math.min(at, bt) - math.max(ab, bb)
+    if w <= 0 or h <= 0 then return 0 end
+    return w * h
+end
+
+local function CollectObstacles(frame, ignore)
+    local list = {}
+    local function add(f)
+        if f and f ~= frame and f ~= ignore and f:IsShown() then
+            local l, b, r, t = GetRect(f)
+            if l then list[#list + 1] = { l, b, r, t } end
+        end
+    end
+    for f in pairs(managedWindows) do add(f) end
+    for _, name in ipairs(EXTERNAL_OBSTACLES) do add(_G[name]) end
+    return list
+end
+
+local function TotalOverlap(l, b, r, t, obstacles)
+    local sum = 0
+    for i = 1, #obstacles do
+        local o = obstacles[i]
+        sum = sum + OverlapArea(l, b, r, t, o[1], o[2], o[3], o[4])
+    end
+    return sum
+end
+
+-- Moves a shown window so it doesn't cover our other visible windows (or the
+-- mailbox / tradeskill window). Keeps its current spot when that's already
+-- clear; otherwise tries spots beside each obstacle and takes the first that
+-- fits on screen with no overlap (or, failing that, the least overlap).
+-- opts.attachTo: anchor the result relative to this frame so it follows it.
+-- opts.ignore: a frame not to avoid.
+-- opts.noRaise: don't bring the window to the front.
+-- Returns true if the window was moved.
+function NS.PlaceWindowClear(frame, opts)
+    if not frame or not frame:IsShown() then return false end
+    opts = opts or {}
+    if not opts.noRaise then frame:Raise() end
+
+    local l, b, r, t = GetRect(frame)
+    if not l then return false end
+    local w, h = r - l, t - b
+    local obstacles = CollectObstacles(frame, opts.ignore)
+    local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
+    local bestOverlap = TotalOverlap(l, b, r, t, obstacles)
+    -- Partly off screen: clamping will push it back over whatever is beside it.
+    local offScreen = l < 0 or b < 0 or r > sw or t > sh
+    if bestOverlap == 0 and not offScreen then return false end
+    if offScreen then bestOverlap = math.huge end
+
+    local bestL, bestT
+    local g = WINDOW_GAP
+    for i = 1, #obstacles do
+        local o = obstacles[i]
+        local ol, ob, or_, ot = o[1], o[2], o[3], o[4]
+        local candidates = {
+            { or_ + g, ot }, { or_ + g, ob + h },     -- right, top/bottom aligned
+            { ol - g - w, ot }, { ol - g - w, ob + h }, -- left
+            { ol, ob - g }, { or_ - w, ob - g },       -- below, left/right aligned
+            { ol, ot + g + h }, { or_ - w, ot + g + h }, -- above
+        }
+        for c = 1, #candidates do
+            local cl, ct = candidates[c][1], candidates[c][2]
+            if cl >= 0 and ct <= sh and cl + w <= sw and ct - h >= 0 then
+                local ov = TotalOverlap(cl, ct - h, cl + w, ct, obstacles)
+                if ov < bestOverlap then
+                    bestOverlap, bestL, bestT = ov, cl, ct
+                    if ov == 0 then break end
+                end
+            end
+        end
+        if bestOverlap == 0 then break end
+    end
+    if not bestL then return false end
+
+    frame:ClearAllPoints()
+    local anchor = opts.attachTo
+    local al, ab
+    if anchor then al, ab = GetRect(anchor) end
+    if al then
+        frame:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", bestL - al, bestT - ab)
+    else
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", bestL, bestT)
+    end
+    return true
+end

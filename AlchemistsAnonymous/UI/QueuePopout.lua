@@ -146,7 +146,9 @@ RefreshQueuePopout = function()
                     end
 
                     itemSlot.icon:SetTexture(it.icon)
-                    itemSlot.labelFS:SetText(string.format("|cff%s%s|r |cff8e939ex|r |cffe6e8ed%d|r", iQHex, it.itemName, it.stackSize))
+                    local short = entry.shortByItem and entry.shortByItem[it.itemID]
+                    local shortTxt = (short and short > 0) and string.format("  |cffe56666(%d short)|r", short) or ""
+                    itemSlot.labelFS:SetText(string.format("|cff%s%s|r |cff8e939ex|r |cffe6e8ed%d|r%s", iQHex, it.itemName, it.stackSize, shortTxt))
 
                     itemSlot:SetScript("OnMouseUp", function(self, btn)
                         if btn == "RightButton" and not report.isRunning then
@@ -183,7 +185,9 @@ RefreshQueuePopout = function()
                 else
                     local it = items[1]
                     GameTooltip:AddLine(string.format("Item: %s x%d", it.itemName, it.stackSize), 0.85, 0.88, 0.92)
-                    GameTooltip:AddLine(string.format("In Bags: %d", entry.bagCount), entry.stockOk and 0.42 or 0.90, entry.stockOk and 0.85 or 0.40, entry.stockOk and 0.52 or 0.40)
+                end
+                if not report.isRunning and not entry.stockOk then
+                    GameTooltip:AddLine("Short = not enough left in bags after the alts above this one are mailed.", 0.90, 0.40, 0.40, true)
                 end
                 if not report.isRunning then
                     if #items > 1 then
@@ -228,7 +232,7 @@ RefreshQueuePopout = function()
 
     if footerFS then
         if total == 0 then
-            footerFS:SetText("|cff8e939e0 Alts Queued • Click + Queue in Step 3|r")
+            footerFS:SetText("|cff8e939e0 Alts Queued • Click + Queue in Step 2|r")
         elseif report.allStockOk then
             footerFS:SetText(string.format("|cff8e939e%d Alts Queued|r  •  |cff6bd184Stock OK|r", total))
         else
@@ -248,6 +252,8 @@ local function BuildQueuePopout(anchorParent)
     p:EnableMouseWheel(true)
     p:SetClampedToScreen(true)
     p:SetFrameStrata("DIALOG")
+    NS.RegisterWindow(p)
+    p._aaAttached = true -- opens beside the main window and follows it
     NS.ApplyThemedSurface(p, "window", t.bgColor, t.accentColor)
     p:Hide()
 
@@ -397,6 +403,11 @@ function NS.SetQueuePopoutShown(show, anchorParent)
         end
         detailOffset = 0
         p:Show()
+        if anchorParent and anchorParent:IsShown() then
+            NS.PlaceWindowClear(p, { attachTo = anchorParent })
+        else
+            NS.PlaceWindowClear(p)
+        end
         RefreshQueuePopout()
     else
         p:Hide()
