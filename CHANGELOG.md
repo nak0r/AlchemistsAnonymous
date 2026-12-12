@@ -28,6 +28,7 @@ All notable changes to **AlchemistsAnonymous** will be documented in this file.
 * **Built-in Reagent Lists (`Init.lua`):** Corrected `NS.TRANSMUTES` reagents to match the in-game recipes: epic gem transmutes now include their Eternal, Eye of Zul needs 3 Forest Emerald, and Icy Prism needs only Frozen Orb, Chalcedony, Shadow Crystal, and Dark Jade.
 * **Step 1 Selected Item Row Removed (`UI/MainFrame.lua`):** Dropped the redundant selected-item button above the dispatch list (the list already highlights the selection) and moved the list up, showing 7 items instead of 6.
 * **Step Header Spacing (`UI/MainFrame.lua`):** Added 3px between each step's title and subtitle in `CreateStepHeader`.
+* **Low Stock Warning (`UI/MainFrame.lua`, `Mailer.lua`):** Replaced the summed **Bag Stock** line with a red `LOW STOCK` (tooltip lists each short item as have / needed) or green `Stock OK`. `NS.CanStartBatch()` now checks stock before the mailbox and returns `Low stock`, shown in red on the Status line and as `LOW STOCK` on the send button.
 
 ## [0.4.24] - 2026-12-11
 

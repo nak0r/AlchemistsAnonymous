@@ -14,6 +14,8 @@ local cdLabel, rosterBoxScrollLabel
 local stackValueText, stackDecBtn, stackIncBtn
 local addEditBox, clearOverridesBtn, selectAllCheck
 local addSelectedQueueBtn, clearQueueBtn, queueDetailsBtn, qRecipientsValFS, qItemsValFS, qStockValFS, qStatusValFS, qFooterFS
+local qStockHover
+local qStockShortItems = {}
 local sendBtn, retryBtn, skipBtn
 local itemPickerMenu, itemPickerRows, itemPickerTargetAltIndex, itemPickerOffset = nil, {}, nil, 0
 local currentTabKey = "batch"
@@ -479,12 +481,22 @@ local function RefreshQueueReportStep()
     end
 
     if qStockValFS then
+        qStockShortItems = {}
         if report.queuedCount == 0 then
-            qStockValFS:SetText("|cff8e939e—|r")
+            qStockValFS:SetText("")
         elseif report.allStockOk then
-            qStockValFS:SetText(string.format("|cff6bd184%d / %d (OK)|r", report.totalAvailable, report.totalNeeded))
+            qStockValFS:SetText("|cff6bd184Stock OK|r")
         else
-            qStockValFS:SetText(string.format("|cffe56666%d / %d (Short)|r", report.totalAvailable, report.totalNeeded))
+            for i = 1, #report.breakdown do
+                local b = report.breakdown[i]
+                if not b.ok then
+                    table.insert(qStockShortItems, b)
+                end
+            end
+            qStockValFS:SetText("|cffe56666LOW STOCK|r")
+        end
+        if qStockHover then
+            qStockHover:SetWidth(math.max(1, qStockValFS:GetStringWidth()))
         end
     end
 
@@ -493,6 +505,8 @@ local function RefreshQueueReportStep()
             local canStart, reason = NS.CanStartBatch()
             if canStart then
                 qStatusValFS:SetText("|cff6bd184Ready to dispatch|r")
+            elseif reason == NS.LOW_STOCK_REASON then
+                qStatusValFS:SetText("|cffe56666" .. reason .. "|r")
             else
                 qStatusValFS:SetText("|cffd9ba66" .. reason .. "|r")
             end
@@ -511,7 +525,7 @@ local function RefreshQueueReportStep()
             sendBtn:SetText(string.format("SEND IT! (%d Alt%s)", report.queuedCount, report.queuedCount == 1 and "" or "s"))
         else
             sendBtn:Disable()
-            sendBtn:SetText(reason)
+            sendBtn:SetText(reason == NS.LOW_STOCK_REASON and "LOW STOCK" or reason)
         end
         retryBtn:Hide()
         skipBtn:Hide()
@@ -1269,14 +1283,33 @@ local function BuildMainFrame()
     div2:SetSize(188, 1)
     div2:SetPoint("TOPLEFT", 8, -80)
 
-    local r3Lbl = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    r3Lbl:SetPoint("TOPLEFT", 8, -85)
-    r3Lbl:SetText("|cff8e939eBag Stock:|r")
-
     qStockValFS = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    qStockValFS:SetPoint("TOPRIGHT", -8, -85)
-    qStockValFS:SetWidth(128)
-    qStockValFS:SetJustifyH("RIGHT")
+    qStockValFS:SetPoint("TOPLEFT", 8, -85)
+    qStockValFS:SetJustifyH("LEFT")
+
+    -- Hover area over the stock text: lists each short item when LOW STOCK
+    qStockHover = CreateFrame("Frame", nil, reportCard)
+    qStockHover:SetPoint("TOPLEFT", qStockValFS, "TOPLEFT", 0, 2)
+    qStockHover:SetHeight(16)
+    qStockHover:SetWidth(1)
+    qStockHover:EnableMouse(true)
+    qStockHover:SetScript("OnEnter", function(self)
+        if not qStockShortItems or #qStockShortItems == 0 then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        for i = 1, #qStockShortItems do
+            local b = qStockShortItems[i]
+            local qHex = NS.QUALITY_COLORS[b.quality or 1] or "FFFFFF"
+            GameTooltip:AddDoubleLine(
+                string.format("|cff%s%s|r", qHex, b.name),
+                string.format("|cffe6e8ed%d / %d|r |cffe56666(-%d)|r", b.have, b.needed, b.needed - b.have),
+                1, 1, 1, 1, 1, 1)
+        end
+        GameTooltip:AddLine("Have / needed (short)", 0.56, 0.58, 0.62)
+        GameTooltip:Show()
+    end)
+    qStockHover:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
 
     local r4Lbl = reportCard:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     r4Lbl:SetPoint("TOPLEFT", 8, -103)

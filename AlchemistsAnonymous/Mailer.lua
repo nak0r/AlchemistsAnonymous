@@ -942,16 +942,19 @@ function NS.GetMailQueueReportData()
     }
 end
 
+NS.LOW_STOCK_REASON = "Low stock"
+
 function NS.CanStartBatch()
-    if not MailFrame or not MailFrame:IsShown() then
-        return false, "Open Mailbox first"
-    end
     local summary = NS.GetBatchRequirementSummary()
     if summary.activeCount == 0 then
         return false, "Queue is empty"
     end
+    -- Stock is checked before the mailbox so shortages show before walking over
     if not summary.allStockOk then
-        return false, summary.firstShortageText or "Missing bag items"
+        return false, NS.LOW_STOCK_REASON
+    end
+    if not MailFrame or not MailFrame:IsShown() then
+        return false, "Open Mailbox first"
     end
     if summary.needsSplit and NS.GetFreeGeneralBagSlots() < 1 then
         return false, "Need 1 free bag slot to split stacks"
