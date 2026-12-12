@@ -1,4 +1,4 @@
-# AlchemistsAnonymous v0.4.26
+# AlchemistsAnonymous v0.4.27
 
 World of Warcraft 3.3.5a addon (`Interface: 30300`) for tracking account-wide profession cooldowns (Alchemy transmutes and Jewelcrafting `Icy Prism`), Quick Transmute access, and batch alt mail dispatching.
 
