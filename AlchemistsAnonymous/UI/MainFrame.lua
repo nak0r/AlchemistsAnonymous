@@ -730,11 +730,11 @@ local function CreateStepHeader(parent, stepNum, titleText, subtitleText)
     table.insert(stepBadges, badge)
 
     local hTitle = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    hTitle:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, 1)
+    hTitle:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, 2)
     hTitle:SetText("|cff" .. t.headerGold .. titleText .. "|r")
 
     local hSub = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    hSub:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, -11)
+    hSub:SetPoint("TOPLEFT", badge, "TOPRIGHT", 7, -13)
     hSub:SetText("|cff8e939e" .. subtitleText .. "|r")
 end
 
