@@ -9,6 +9,21 @@ World of Warcraft 3.3.5a addon (`Interface: 30300`) for tracking account-wide pr
 * **Account Sync:** Swap class and cooldown info with your other online accounts automatically on login and after crafting, or with **Sync** per alt in Settings (roster alts only, can be turned off).
 * **Roster, History & Themes:** Same-account and cross-account roster import/export, delivery history log, account-wide transmute history with a materials-used view, and selectable **Dark Slate** / **Dark Glass** themes.
 
+## Commands
+`/aa` or `/alchemistsanonymous`, followed by:
+
+| Command | Action |
+|---|---|
+| *(none)* | Toggle the main window |
+| `show` / `hide` | Show or hide the main window |
+| `quick` (`qt`) | Toggle the Quick Transmute panel |
+| `log` | Open the History Log |
+| `settings` (`options`) | Open Settings |
+| `import` / `export` | Open roster import / export |
+| `clear` | Clear the mail queue |
+| `sync <name>` | Sync with an alt (no name = last alt synced) |
+| `reset` | Move the main window back to the center |
+
 ## Screenshots
 ![Quick Transmute bar, compact Mail Queue, and main window](screenshots/aa1.png)
 ![Batch & Transmute with Mail Queue Details popout](screenshots/aa2.png)
