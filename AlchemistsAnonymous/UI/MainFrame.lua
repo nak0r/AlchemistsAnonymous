@@ -259,17 +259,19 @@ local function RefreshTransmutes()
             b._gradFrom = recipe.gradFrom
             b._gradTo = recipe.gradTo
         end
+        -- Set enabled state before RefreshTheme, which greys the left icon and
+        -- label from IsEnabled(); otherwise they lag one refresh behind.
+        if canCraft then
+            b:Enable()
+        else
+            b:Disable()
+        end
         b:RefreshTheme()
 
         local countColor = canCraft and "|cff8cf0a4" or "|cff70737a"
         local label = b.rightIcon and recipe.shortLabel:gsub("%s*%->%s*", " > ") or recipe.shortLabel
         b:SetText(string.format("%s %s(%d)|r", label, countColor, count))
         LayoutTransmuteButton(b, canCraft)
-        if canCraft then
-            b:Enable()
-        else
-            b:Disable()
-        end
     end
 end
 
