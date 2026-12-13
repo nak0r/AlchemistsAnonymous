@@ -148,7 +148,10 @@ function NS.BuildSettingsTab(parent)
     boxes.allowAllBagItems:SetPoint("TOPLEFT", 12, -48)
 
     boxes.quickMailAutoOpen = NS.CreateDarkCheckbox(panel, "Auto-open Quick Mail at Mailbox (if main window is closed)", function(v)
-        NS.GetSettings().quickMailAutoOpen = v
+        local s = NS.GetSettings()
+        s.quickMailAutoOpen = v
+        if v then s.quickMailNeverShow = false end
+        NS.FireCallback("SETTINGS_CHANGED")
     end)
     boxes.quickMailAutoOpen:SetPoint("TOPLEFT", 12, -82)
 

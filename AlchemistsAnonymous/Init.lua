@@ -1,7 +1,7 @@
 local addonName, NS = ...
 
 NS.name = addonName
-NS.version = "0.4.37"
+NS.version = "0.4.38"
 NS.SCARLET_RUBY_ID = 36918
 -- Per-alt custom item overrides are disabled: Step 2 always sends the Step 1 item.
 -- Set to true to re-enable the Step 2 item picker (code kept intact).
@@ -203,6 +203,7 @@ NS.DEFAULT_SETTINGS = {
     syncEnabled      = true,
     autoSync         = true,
     quickMailAutoOpen = true,
+    quickMailNeverShow = false,
     quickTransmutePos = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 140 },
 }
 

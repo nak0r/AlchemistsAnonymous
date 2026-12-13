@@ -2,6 +2,11 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.38] - 2026-12-13
+
+### Added
+* **Quick Mail Never Show (`UI/QuickMail.lua`, `UI/SettingsTab.lua`, `Init.lua`):** **Never show** checkbox on the Quick Mail panel stops it auto-opening at the mailbox and unchecks **Auto-open Quick Mail**; checking Auto-open clears it. The **AA Queue** button still opens the panel.
+
 ## [0.4.37] - 2026-12-12
 
 ### Changed

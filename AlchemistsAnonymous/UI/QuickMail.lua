@@ -32,7 +32,7 @@ local function BuildPanel()
     local t = NS.GetActiveTheme()
 
     local p = CreateFrame("Frame", "AlchemistsAnonymousQuickMailFrame", UIParent)
-    p:SetSize(224, 270)
+    p:SetSize(224, 290)
     p:SetMovable(true)
     p:EnableMouse(true)
     p:SetClampedToScreen(true)
@@ -71,7 +71,22 @@ local function BuildPanel()
 
     report = NS.CreateQueueReport(p, p)
 
-    p:SetScript("OnShow", function() report:Refresh() end)
+    -- "Never show": stops the panel auto-opening at the mailbox (the AA Queue
+    -- button still opens it). Checking it turns off Auto-open in Settings, and
+    -- turning Auto-open back on clears it.
+    local neverBox = NS.CreateDarkCheckbox(p, "Never show", function(v)
+        local s = NS.GetSettings()
+        s.quickMailNeverShow = v
+        if v then s.quickMailAutoOpen = false end
+        NS.FireCallback("SETTINGS_CHANGED")
+    end)
+    neverBox:SetPoint("TOPLEFT", 10, -242)
+    p.neverBox = neverBox
+
+    p:SetScript("OnShow", function()
+        neverBox:SetChecked(NS.GetSettings().quickMailNeverShow and true or false)
+        report:Refresh()
+    end)
     p:SetScript("OnHide", function()
         -- The Details popout opens beside this panel; close it with us unless
         -- the main window is the one using it.
@@ -205,7 +220,8 @@ end)
 -- has already decided whether to auto-open by the time this runs.
 NS.RegisterCallback("MAIL_OPENED", function()
     CreateInboxButton()
-    pendingAutoOpen = NS.GetSettings().quickMailAutoOpen ~= false
+    local s = NS.GetSettings()
+    pendingAutoOpen = s.quickMailAutoOpen ~= false and not s.quickMailNeverShow
     settle.t = 0
     settle:Show()
 end)
@@ -213,6 +229,12 @@ end)
 NS.RegisterCallback("MAIL_ENDED", function()
     pendingAutoOpen = false
     if panel then panel:Hide() end
+end)
+
+NS.RegisterCallback("SETTINGS_CHANGED", function()
+    if panel and panel.neverBox then
+        panel.neverBox:SetChecked(NS.GetSettings().quickMailNeverShow and true or false)
+    end
 end)
 
 NS.RegisterCallback("THEME_CHANGED", function()

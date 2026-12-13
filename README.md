@@ -1,11 +1,11 @@
-# AlchemistsAnonymous v0.4.34
+# AlchemistsAnonymous v0.4.38
 
 World of Warcraft 3.3.5a addon (`Interface: 30300`) for tracking account-wide profession cooldowns (Alchemy transmutes and Jewelcrafting `Icy Prism`), Quick Transmute access, and batch alt mail dispatching.
 
 ## Key Features
 * **Quick Transmutes & Cooldowns:** One-click crafting for Wrath Epic Gem transmutes, Eternal conversions, and `Icy Prism`, paired with account-wide cooldown tracking and hover tooltips.
 * **Staged Batch Mailer:** Three-column **Batch & Transmute** workflow (**Step 1: Dispatch Item**, **Step 2: Alt Roster**, **Step 3: Mail Queue Report**) with bag drag-and-drop item selection, per-alt stack overrides, a Step 2 stock-shortage warning, additive `+ Queue` appending, same-recipient multi-item mail bundling, and a **Mail Queue Details** popout. Mail subjects use a template set in Settings (`{item}`, `{amount}`).
-* **Quick Mail Panel:** **AA Queue** button on the mailbox opens a compact copy of Step 3; auto-opens at the mailbox when the main window is closed.
+* **Quick Mail Panel:** **AA Queue** button on the mailbox opens a compact copy of Step 3; auto-opens at the mailbox when the main window is closed (**Never show** on the panel turns this off).
 * **Account Sync:** Swap class and cooldown info with your other online accounts automatically on login and after crafting, or with **Sync** per alt in Settings (roster alts only, can be turned off).
 * **Roster, History & Themes:** Same-account and cross-account roster import/export, delivery history log, account-wide transmute history with a materials-used view, and selectable **Dark Slate** / **Dark Glass** themes.
 
