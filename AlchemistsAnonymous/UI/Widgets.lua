@@ -185,9 +185,10 @@ function NS.CreateWoWButton(parent, width, height, label, isPrimary)
             self:SetSurfaceFill(0.13, 0.13, 0.15, 0.65)
             self:SetFlatBorderColor(0.25, 0.25, 0.28, 0.65)
             self.label:SetTextColor(0.45, 0.47, 0.51)
+            -- Icons stay in full colour; only the fill and border show disabled.
             if self.icon then
-                self.icon:SetDesaturated(true)
-                self.icon:SetAlpha(0.42)
+                self.icon:SetDesaturated(false)
+                self.icon:SetAlpha(1.0)
             end
         end
     end

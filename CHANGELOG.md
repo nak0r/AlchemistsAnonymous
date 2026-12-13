@@ -2,10 +2,15 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.36] - 2026-12-12
+
+### Changed
+* **Button Icons (`UI/Widgets.lua`, `UI/MainFrame.lua`):** Icons on buttons always show in full colour; disabled buttons only change their fill and border.
+
 ## [0.4.35] - 2026-12-12
 
 ### Fixed
-* **Transmute Button Icons (`UI/MainFrame.lua`):** Disabled transmute buttons now grey both icons and the label together; before, the Eternal buttons' source icon could stay coloured while the result icon was greyed.
+* **Transmute Button State (`UI/MainFrame.lua`):** Transmute buttons set their enabled state before restyling, so their look no longer lags one refresh behind.
 
 ## [0.4.34] - 2026-12-12
 

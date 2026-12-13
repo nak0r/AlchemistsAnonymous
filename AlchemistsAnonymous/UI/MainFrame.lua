@@ -94,13 +94,11 @@ end
 
 -- Center icon + text on a transmute button. Eternal buttons keep their source
 -- icon on the left edge and created icon on the right, with the text centered.
-local function LayoutTransmuteButton(b, canCraft)
+local function LayoutTransmuteButton(b)
     b.label:ClearAllPoints()
     b.label:SetJustifyH("CENTER")
     if b.rightIcon then
         b.label:SetPoint("CENTER", 0, 0)
-        b.rightIcon:SetDesaturated(not canCraft)
-        b.rightIcon:SetAlpha(canCraft and 1.0 or 0.42)
     else
         local textW = math.ceil(b.label:GetStringWidth())
         local x = math.max(4, math.floor((b:GetWidth() - (14 + 3 + textW)) / 2))
@@ -259,8 +257,8 @@ local function RefreshTransmutes()
             b._gradFrom = recipe.gradFrom
             b._gradTo = recipe.gradTo
         end
-        -- Set enabled state before RefreshTheme, which greys the left icon and
-        -- label from IsEnabled(); otherwise they lag one refresh behind.
+        -- Set enabled state before RefreshTheme, which styles the fill, border
+        -- and label from IsEnabled(); otherwise they lag one refresh behind.
         if canCraft then
             b:Enable()
         else
@@ -271,7 +269,7 @@ local function RefreshTransmutes()
         local countColor = canCraft and "|cff8cf0a4" or "|cff70737a"
         local label = b.rightIcon and recipe.shortLabel:gsub("%s*%->%s*", " > ") or recipe.shortLabel
         b:SetText(string.format("%s %s(%d)|r", label, countColor, count))
-        LayoutTransmuteButton(b, canCraft)
+        LayoutTransmuteButton(b)
     end
 end
 
