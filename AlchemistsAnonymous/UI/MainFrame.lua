@@ -92,6 +92,31 @@ local function AddAccountCooldownTooltip(owner, labelTitle, entries, emptyMsg)
     GameTooltip:Show()
 end
 
+-- Shrink a transmute label's font (up to 3pt) until it fits in avail; clip as
+-- a last resort. Always starts from the live button font, so a UI that swaps
+-- fonts (e.g. ElvUI) is picked up. Returns the final text width.
+local function FitTxLabel(b, avail)
+    local path, size, flags = GameFontHighlightSmall:GetFont()
+    if path and size then
+        b.label:SetFont(path, size, flags)
+    end
+    local textW = math.ceil(b.label:GetStringWidth())
+    b._txTight = textW > avail
+    if path and size then
+        local s, minS = size, math.max(8, size - 3)
+        while textW > avail and s > minS do
+            s = s - 0.5
+            b.label:SetFont(path, s, flags)
+            textW = math.ceil(b.label:GetStringWidth())
+        end
+    end
+    if textW > avail then
+        b.label:SetWidth(avail)
+        textW = avail
+    end
+    return textW
+end
+
 -- Center icon + text on a transmute button. Eternal buttons keep their source
 -- icon on the left edge and created icon on the right, with the text centered.
 local function LayoutTransmuteButton(b)
@@ -99,24 +124,101 @@ local function LayoutTransmuteButton(b)
     b.label:SetJustifyH("CENTER")
     b.label:SetWordWrap(false)
     b.label:SetWidth(0)
-    local textW = math.ceil(b.label:GetStringWidth())
     if b.rightIcon then
         -- Keep the text between the two edge icons
-        local avail = b:GetWidth() - 2 * (6 + 14 + 4)
-        if textW > avail then b.label:SetWidth(avail) end
+        FitTxLabel(b, b:GetWidth() - 2 * (6 + 14 + 4))
         b.label:SetPoint("CENTER", 0, 0)
     else
         -- Never let the text run past the right border
-        local avail = b:GetWidth() - (6 + 14 + 3 + 6)
-        if textW > avail then
-            textW = avail
-            b.label:SetWidth(avail)
-        end
+        local textW = FitTxLabel(b, b:GetWidth() - (6 + 14 + 3 + 6))
         local x = math.max(6, math.floor((b:GetWidth() - (14 + 3 + textW)) / 2))
         b.icon:ClearAllPoints()
         b.icon:SetPoint("LEFT", x, 0)
         b.label:SetPoint("LEFT", b.icon, "RIGHT", 3, 0)
     end
+end
+
+-- ---- transmute grid layout ----------------------------------------------------
+-- Gem, Eternal and JC buttons share a column grid; the history box takes the
+-- space to its right. Sizes are measured from the live fonts and redone when
+-- they change, so the layout fits both the stock UI and UIs like ElvUI that
+-- replace fonts after this frame is built. The 34px gap leaves room for "JC:".
+local TX_COL_GAP, TX_COL_X0, TX_BOX_W = 34, 68, 784
+local TX_HIST_MIN_W = 176 -- room for the history box's three count columns
+local TX_BTN_MAX_W = math.floor((TX_BOX_W - 12 - TX_HIST_MIN_W - 10 + TX_COL_GAP - TX_COL_X0) / 3) - TX_COL_GAP
+local txGrid = { slots = {} } -- box, probe, slots = { {btn, col, y} }, jcLbl, jcCol, hist, fontKey
+
+local function TxColX(w, col) return TX_COL_X0 + col * (w + TX_COL_GAP) end
+
+-- Widest label with a 3-digit count, plus icon and padding. Labels that still
+-- don't fit under the cap get a smaller font in FitTxLabel.
+local function MeasureTxButtonWidth()
+    local probe = txGrid.probe
+    local path, size, flags = GameFontHighlightSmall:GetFont()
+    if path and size then probe:SetFont(path, size, flags) end
+    probe:Show()
+    local need = 0
+    for i = 1, #NS.TRANSMUTES do
+        local r = NS.TRANSMUTES[i]
+        local isEt = r.category == "Eternal"
+        local label = isEt and r.shortLabel:gsub("%s*%->%s*", " > ") or r.shortLabel
+        probe:SetText(label .. " (999)")
+        local textW = math.ceil(probe:GetStringWidth())
+        -- Eternal: icon at each edge (6 + 14 + 6 clearance), text centered.
+        -- Others: 8 + icon 14 + 3 + text + 8.
+        local w = isEt and (textW + 2 * (6 + 14 + 6)) or (textW + 33)
+        if w > need then need = w end
+    end
+    probe:Hide()
+    return math.max(60, math.min(TX_BTN_MAX_W, need))
+end
+
+-- Spread the history box's 3 count columns over its width; each cell gets its
+-- full column (the last one up to the box's inner edge) so counts never overlap.
+local function LayoutTxHistoryCells(hist, histW)
+    local cellStep = math.max(54, math.floor((histW - 16) / 3))
+    local cellW = math.max(52, math.min(cellStep - 4, histW - 16 - 2 * cellStep))
+    for i = 1, #hist.cells do
+        local cell = hist.cells[i]
+        local col = (i - 1) % 3
+        local row = math.floor((i - 1) / 3)
+        cell:SetSize(cellW, 18)
+        cell:ClearAllPoints()
+        cell:SetPoint("TOPLEFT", 8 + col * cellStep, -35 - row * 19)
+        if cell.arrowFS then
+            cell.iconSpan = 12 + 1 + math.ceil(cell.arrowFS:GetStringWidth()) + 1 + 12
+        else
+            cell.iconSpan = 14
+        end
+        cell.countMax = cellW - cell.iconSpan - 4
+        cell.countFS:SetWidth(cell.countMax)
+    end
+end
+
+local function LayoutTxGrid()
+    if not txGrid.box or not txGrid.hist then return end
+    local p1, s1, f1 = GameFontHighlightSmall:GetFont()
+    local p2, s2, f2 = GameFontNormalSmall:GetFont()
+    local key = table.concat({ tostring(p1), tostring(s1), tostring(f1), tostring(p2), tostring(s2), tostring(f2) }, "|")
+    if key == txGrid.fontKey then return end
+    txGrid.fontKey = key
+
+    local w = MeasureTxButtonWidth()
+    for _, slot in ipairs(txGrid.slots) do
+        slot.btn:SetWidth(w)
+        slot.btn:ClearAllPoints()
+        slot.btn:SetPoint("TOPLEFT", TxColX(w, slot.col), slot.y)
+    end
+    if txGrid.jcLbl then
+        txGrid.jcLbl:ClearAllPoints()
+        txGrid.jcLbl:SetPoint("TOPRIGHT", txGrid.box, "TOPLEFT", TxColX(w, txGrid.jcCol) - 6, -107)
+    end
+    local hist = txGrid.hist
+    local histLeft = TxColX(w, 3) - TX_COL_GAP + 10
+    hist:ClearAllPoints()
+    hist:SetPoint("TOPLEFT", histLeft, -29)
+    hist:SetPoint("BOTTOMRIGHT", txGrid.box, "BOTTOMRIGHT", -12, 15)
+    LayoutTxHistoryCells(hist, TX_BOX_W - 12 - histLeft)
 end
 
 -- "Dec 1, 2026"
@@ -188,6 +290,7 @@ end
 
 local function RefreshTransmutes()
     if not mainFrame or not mainFrame:IsShown() then return end
+    LayoutTxGrid()
     RefreshTxHistory()
     if NS.SyncCurrentCharacterCooldowns then
         NS.SyncCurrentCharacterCooldowns()
@@ -289,6 +392,11 @@ local function RefreshTransmutes()
         local label = b.rightIcon and recipe.shortLabel:gsub("%s*%->%s*", " > ") or recipe.shortLabel
         b:SetText(string.format("%s %s(%d)|r", label, countColor, count))
         LayoutTransmuteButton(b)
+        -- Label didn't fit a button below full width: the font likely changed or
+        -- wasn't loaded when measured, so measure again on the next refresh.
+        if b._txTight and b:GetWidth() < TX_BTN_MAX_W then
+            txGrid.fontKey = nil
+        end
     end
 end
 
@@ -920,30 +1028,12 @@ local function BuildMainFrame()
     etLbl:SetPoint("TOPLEFT", 12, -107)
     etLbl:SetText("|cff8e939eEternals:|r")
 
-    -- Shared column grid so Gem, Eternal and JC buttons line up.
-    -- The 34px gap leaves room for the "JC:" label before column 3.
-    -- Button width is measured from the widest label (with a 3-digit count)
-    -- in the button font, so the largest count fits clear of the border.
-    local TX_COL_GAP, TX_COL_X0 = 34, 68
-    local TX_BTN_W
-    do
-        local probe = txBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        local need = 0
-        for i = 1, #NS.TRANSMUTES do
-            local r = NS.TRANSMUTES[i]
-            local isEt = r.category == "Eternal"
-            local label = isEt and r.shortLabel:gsub("%s*%->%s*", " > ") or r.shortLabel
-            probe:SetText(label .. " (999)")
-            local textW = math.ceil(probe:GetStringWidth())
-            -- Eternal: icon at each edge (6 + 14 + 6 clearance), text centered.
-            -- Others: 8 + icon 14 + 3 + text + 8.
-            local w = isEt and (textW + 2 * (6 + 14 + 6)) or (textW + 33)
-            if w > need then need = w end
-        end
-        probe:Hide()
-        TX_BTN_W = (need > 60) and math.min(150, need) or 150
-    end
-    local function TxColX(col) return TX_COL_X0 + col * (TX_BTN_W + TX_COL_GAP) end
+    -- Buttons start at the widest width; LayoutTxGrid sizes and places them
+    -- from the live font (see the transmute grid layout section).
+    local TX_BTN_W = TX_BTN_MAX_W
+    txGrid.box = txBox
+    txGrid.probe = txBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    txGrid.probe:Hide()
     local gemIdx = 0
     local etCol = 0
     for i = 1, #NS.TRANSMUTES do
@@ -956,7 +1046,8 @@ local function BuildMainFrame()
             local btnY = -29 - (row * 32)
 
             local btn = NS.CreateWoWButton(txBox, TX_BTN_W, 26, recipe.shortLabel, false)
-            btn:SetPoint("TOPLEFT", TxColX(col), btnY)
+            btn:SetPoint("TOPLEFT", TxColX(TX_BTN_W, col), btnY)
+            table.insert(txGrid.slots, { btn = btn, col = col, y = btnY })
             btn.recipe = recipe
             btn:SetScript("OnClick", function(self)
                 NS.TriggerTransmute(self.recipe)
@@ -977,7 +1068,8 @@ local function BuildMainFrame()
             table.insert(transmuteButtons, btn)
         elseif recipe.category == "Eternal" then
             local btn = NS.CreateWoWButton(txBox, TX_BTN_W, 26, recipe.shortLabel, false)
-            btn:SetPoint("TOPLEFT", TxColX(etCol), -101)
+            btn:SetPoint("TOPLEFT", TxColX(TX_BTN_W, etCol), -101)
+            table.insert(txGrid.slots, { btn = btn, col = etCol, y = -101 })
             btn.recipe = recipe
             -- Source eternal on the left (btn.icon), created eternal on the right
             btn.rightIcon = btn:CreateTexture(nil, "OVERLAY")
@@ -1004,11 +1096,13 @@ local function BuildMainFrame()
             etCol = etCol + 1
         else
             local jcLbl = txBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            jcLbl:SetPoint("TOPRIGHT", txBox, "TOPLEFT", TxColX(etCol) - 6, -107)
+            jcLbl:SetPoint("TOPRIGHT", txBox, "TOPLEFT", TxColX(TX_BTN_W, etCol) - 6, -107)
             jcLbl:SetText("|cff8e939eJC:|r")
+            txGrid.jcLbl, txGrid.jcCol = jcLbl, etCol
 
             local btn = NS.CreateWoWButton(txBox, TX_BTN_W, 26, recipe.shortLabel, false)
-            btn:SetPoint("TOPLEFT", TxColX(etCol), -101)
+            btn:SetPoint("TOPLEFT", TxColX(TX_BTN_W, etCol), -101)
+            table.insert(txGrid.slots, { btn = btn, col = etCol, y = -101 })
             btn.recipe = recipe
             btn:SetScript("OnClick", function(self)
                 NS.TriggerTransmute(self.recipe)
@@ -1033,8 +1127,7 @@ local function BuildMainFrame()
 
     -- Transmute history: the space right of the button grid, under the CD labels
     local hist = CreateFrame("Frame", nil, txBox)
-    local histLeft = TxColX(3) - TX_COL_GAP + 10
-    hist:SetPoint("TOPLEFT", histLeft, -29)
+    hist:SetPoint("TOPLEFT", TxColX(TX_BTN_W, 3) - TX_COL_GAP + 10, -29)
     hist:SetPoint("BOTTOMRIGHT", txBox, "BOTTOMRIGHT", -12, 15)
     NS.ApplyThemedSurface(hist, "input")
     hist:EnableMouse(true)
@@ -1051,17 +1144,9 @@ local function BuildMainFrame()
     hist.sinceFS:SetJustifyH("LEFT")
     hist.sinceFS:SetWordWrap(false)
     hist.cells = {}
-    -- Spread the 3 count columns over the box's width; each cell gets its full
-    -- column (the last one up to the box's inner edge) so counts never overlap
-    local histW = txBox:GetWidth() - 12 - histLeft
-    local cellStep = math.max(54, math.floor((histW - 16) / 3))
-    local cellW = math.max(52, math.min(cellStep - 4, histW - 16 - 2 * cellStep))
+    -- Cells are sized and placed by LayoutTxHistoryCells
     for i = 1, #NS.TRANSMUTES do
-        local col = (i - 1) % 3
-        local row = math.floor((i - 1) / 3)
         local cell = CreateFrame("Frame", nil, hist)
-        cell:SetSize(cellW, 18)
-        cell:SetPoint("TOPLEFT", 8 + col * cellStep, -35 - row * 19)
         cell.recipe = NS.TRANSMUTES[i]
         cell.icon = cell:CreateTexture(nil, "ARTWORK")
         cell.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -1076,21 +1161,19 @@ local function BuildMainFrame()
             cell.arrowFS:SetText("|cff8e939e>|r")
             cell.icon:SetSize(12, 12)
             cell.icon:SetPoint("LEFT", cell.arrowFS, "RIGHT", 1, 0)
-            cell.iconSpan = 12 + 1 + math.ceil(cell.arrowFS:GetStringWidth()) + 1 + 12
         else
             cell.icon:SetSize(14, 14)
             cell.icon:SetPoint("LEFT", 0, 0)
-            cell.iconSpan = 14
         end
-        cell.countMax = cellW - cell.iconSpan - 4
         cell.countFS = cell:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         cell.countFS:SetPoint("LEFT", cell.icon, "RIGHT", 4, 0)
-        cell.countFS:SetWidth(cell.countMax)
         cell.countFS:SetJustifyH("LEFT")
         cell.countFS:SetWordWrap(false)
         hist.cells[i] = cell
     end
     txHistory = hist
+    txGrid.hist = hist
+    LayoutTxGrid()
 
     -- ================= STEP 1: DISPATCH ITEM (LEFT COLUMN) =================
     local step1Box = CreateFrame("Frame", nil, batchPanel)

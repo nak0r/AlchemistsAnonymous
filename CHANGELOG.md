@@ -2,6 +2,11 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.40] - 2026-12-13
+
+### Fixed
+* **ElvUI Font Compatibility (`UI/MainFrame.lua`):** Transmute buttons and the Transmute History box are measured from the live font and laid out again when it changes, so labels like `Majestic Zircon (6)` fit with ElvUI as well as the stock UI. A label that still doesn't fit gets a slightly smaller font before it is clipped.
+
 ## [0.4.39] - 2026-12-13
 
 ### Changed
