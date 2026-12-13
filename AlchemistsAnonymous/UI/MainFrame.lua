@@ -97,11 +97,22 @@ end
 local function LayoutTransmuteButton(b)
     b.label:ClearAllPoints()
     b.label:SetJustifyH("CENTER")
+    b.label:SetWordWrap(false)
+    b.label:SetWidth(0)
+    local textW = math.ceil(b.label:GetStringWidth())
     if b.rightIcon then
+        -- Keep the text between the two edge icons
+        local avail = b:GetWidth() - 2 * (6 + 14 + 4)
+        if textW > avail then b.label:SetWidth(avail) end
         b.label:SetPoint("CENTER", 0, 0)
     else
-        local textW = math.ceil(b.label:GetStringWidth())
-        local x = math.max(4, math.floor((b:GetWidth() - (14 + 3 + textW)) / 2))
+        -- Never let the text run past the right border
+        local avail = b:GetWidth() - (6 + 14 + 3 + 6)
+        if textW > avail then
+            textW = avail
+            b.label:SetWidth(avail)
+        end
+        local x = math.max(6, math.floor((b:GetWidth() - (14 + 3 + textW)) / 2))
         b.icon:ClearAllPoints()
         b.icon:SetPoint("LEFT", x, 0)
         b.label:SetPoint("LEFT", b.icon, "RIGHT", 3, 0)
@@ -121,7 +132,7 @@ local function RefreshTxHistory()
     local totals = NS.GetTransmuteTotals()
     txHistory.titleFS:SetText("|cff" .. t.headerGold .. "TRANSMUTE HISTORY|r")
     local since = totals.since and ("Since " .. FormatDay(totals.since)) or "Not started"
-    txHistory.sinceFS:SetText("|cff9aa0ab" .. since .. " - |r|cfff2d47a" .. totals.total .. "|r|cff9aa0ab total|r")
+    txHistory.sinceFS:SetText("|cff9aa0ab" .. since .. "|r")
     for i = 1, #txHistory.cells do
         local cell = txHistory.cells[i]
         local n = totals.counts[cell.recipe.key] or 0
@@ -133,6 +144,14 @@ local function RefreshTxHistory()
             cell.srcIcon:SetAlpha(n > 0 and 1 or 0.4)
         end
         cell.countFS:SetText(n > 0 and ("|cfff2d47a" .. n .. "|r") or "|cff6b717c0|r")
+        -- Too wide for the cell: fall back to a compact count (full count in the tooltip)
+        if n >= 1000 and cell.countFS:GetStringWidth() > cell.countMax then
+            local s = string.format("%.1fk", n / 1000):gsub("%.0k", "k")
+            cell.countFS:SetText("|cfff2d47a" .. s .. "|r")
+            if cell.countFS:GetStringWidth() > cell.countMax then
+                cell.countFS:SetText("|cfff2d47a" .. math.floor(n / 1000) .. "k|r")
+            end
+        end
     end
 end
 
@@ -903,8 +922,8 @@ local function BuildMainFrame()
 
     -- Shared column grid so Gem, Eternal and JC buttons line up.
     -- The 34px gap leaves room for the "JC:" label before column 3.
-    -- Button width is measured from the widest label (with a 2-digit count)
-    -- in the button font, so it is as narrow as possible without truncating.
+    -- Button width is measured from the widest label (with a 3-digit count)
+    -- in the button font, so the largest count fits clear of the border.
     local TX_COL_GAP, TX_COL_X0 = 34, 68
     local TX_BTN_W
     do
@@ -914,11 +933,11 @@ local function BuildMainFrame()
             local r = NS.TRANSMUTES[i]
             local isEt = r.category == "Eternal"
             local label = isEt and r.shortLabel:gsub("%s*%->%s*", " > ") or r.shortLabel
-            probe:SetText(label .. " (99)")
+            probe:SetText(label .. " (999)")
             local textW = math.ceil(probe:GetStringWidth())
-            -- Eternal: icon at each edge (6 + 14 + 4 clearance), text centered.
-            -- Others: 4 + icon 14 + 3 + text + 4.
-            local w = isEt and (textW + 2 * (6 + 14 + 4)) or (textW + 25)
+            -- Eternal: icon at each edge (6 + 14 + 6 clearance), text centered.
+            -- Others: 8 + icon 14 + 3 + text + 8.
+            local w = isEt and (textW + 2 * (6 + 14 + 6)) or (textW + 33)
             if w > need then need = w end
         end
         probe:Hide()
@@ -1023,17 +1042,25 @@ local function BuildMainFrame()
     hist:SetScript("OnLeave", function() GameTooltip:Hide() end)
     hist.titleFS = hist:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     hist.titleFS:SetPoint("TOPLEFT", 8, -6)
+    hist.titleFS:SetPoint("RIGHT", -8, 0)
+    hist.titleFS:SetJustifyH("LEFT")
+    hist.titleFS:SetWordWrap(false)
     hist.sinceFS = hist:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     hist.sinceFS:SetPoint("TOPLEFT", 8, -19)
+    hist.sinceFS:SetPoint("RIGHT", -8, 0)
+    hist.sinceFS:SetJustifyH("LEFT")
+    hist.sinceFS:SetWordWrap(false)
     hist.cells = {}
-    -- Spread the 3 count columns over the box's width
+    -- Spread the 3 count columns over the box's width; each cell gets its full
+    -- column (the last one up to the box's inner edge) so counts never overlap
     local histW = txBox:GetWidth() - 12 - histLeft
     local cellStep = math.max(54, math.floor((histW - 16) / 3))
+    local cellW = math.max(52, math.min(cellStep - 4, histW - 16 - 2 * cellStep))
     for i = 1, #NS.TRANSMUTES do
         local col = (i - 1) % 3
         local row = math.floor((i - 1) / 3)
         local cell = CreateFrame("Frame", nil, hist)
-        cell:SetSize(52, 18)
+        cell:SetSize(cellW, 18)
         cell:SetPoint("TOPLEFT", 8 + col * cellStep, -35 - row * 19)
         cell.recipe = NS.TRANSMUTES[i]
         cell.icon = cell:CreateTexture(nil, "ARTWORK")
@@ -1049,12 +1076,18 @@ local function BuildMainFrame()
             cell.arrowFS:SetText("|cff8e939e>|r")
             cell.icon:SetSize(12, 12)
             cell.icon:SetPoint("LEFT", cell.arrowFS, "RIGHT", 1, 0)
+            cell.iconSpan = 12 + 1 + math.ceil(cell.arrowFS:GetStringWidth()) + 1 + 12
         else
             cell.icon:SetSize(14, 14)
             cell.icon:SetPoint("LEFT", 0, 0)
+            cell.iconSpan = 14
         end
+        cell.countMax = cellW - cell.iconSpan - 4
         cell.countFS = cell:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         cell.countFS:SetPoint("LEFT", cell.icon, "RIGHT", 4, 0)
+        cell.countFS:SetWidth(cell.countMax)
+        cell.countFS:SetJustifyH("LEFT")
+        cell.countFS:SetWordWrap(false)
         hist.cells[i] = cell
     end
     txHistory = hist

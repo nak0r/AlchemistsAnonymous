@@ -2,6 +2,12 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.39] - 2026-12-13
+
+### Changed
+* **Transmute History (`UI/MainFrame.lua`):** Date line no longer ends with " - N total". Title, date and counts are kept inside the box; a count too wide for its cell shows compactly (e.g. `12.3k`), with the full number in the tooltip.
+* **Transmute Buttons (`UI/MainFrame.lua`):** Sized for a 3-digit count with more edge padding, so counts like `(10)` no longer touch the border; overlong labels are clipped instead of overlapping it.
+
 ## [0.4.38] - 2026-12-13
 
 ### Added
