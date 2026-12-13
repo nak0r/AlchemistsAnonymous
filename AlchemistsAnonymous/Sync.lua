@@ -16,7 +16,10 @@ local addonName, NS = ...
 --
 -- Data only: a sync never queues or sends mail or triggers any other action.
 -- Wire format (addon whispers, prefix "AASync"):
---   D <sess> <rec;rec;...>   data chunk, rec = Name,CLASS,alch,jc,txRem,ipRem
+--   D <sess> <rec;rec;...>   data chunk, rec = Name,CLASS,alch,jc,txRem,ipRem,stats
+--                            (stats = transmute history, Stats.lua; older
+--                            versions send 6 fields and ignore the 7th)
+--   R <sess> <ts>            transmute history reset time; the newer reset wins
 --   E <sess> <count> <reply> end of data; reply=1 asks for their data back
 --   N <sess>                 "I don't trust you" (so the sender gets a reason)
 --   P <sess>                 auto-sync ping: "if you're online, sync with me"
@@ -101,10 +104,11 @@ local function BuildOwnRecords()
         if type(info) == "table" then
             local tx = math.max(0, (tonumber(info.transmuteCDUntil) or 0) - now)
             local ip = math.max(0, (tonumber(info.icyPrismCDUntil) or 0) - now)
-            table.insert(recs, string.format("%s,%s,%d,%d,%d,%d",
+            table.insert(recs, string.format("%s,%s,%d,%d,%d,%d,%s",
                 name, info.classFile or "",
                 info.hasAlchemy and 1 or 0, info.hasJewelcrafting and 1 or 0,
-                math.floor(tx), math.floor(ip)))
+                math.floor(tx), math.floor(ip),
+                NS.EncodeTxStats and NS.EncodeTxStats(info.txStats) or ""))
         end
     end
     return recs
@@ -125,6 +129,8 @@ local function SendOwnData(target, sess, wantReply, quiet)
     if #chunk > 0 then
         Queue(target, "D", sess, table.concat(chunk, ";"))
     end
+    local resetAt = NS.GetRealmData().txStatsResetAt
+    if resetAt then Queue(target, "R", sess, tostring(resetAt)) end
     Queue(target, "E", sess, tostring(#recs), wantReply and "1" or "0", quiet and "1" or "0")
 end
 
@@ -209,12 +215,17 @@ local function ApplyRecords(recs, fromName)
     local now = time()
     local applied = 0
     for i = 1, #recs do
-        local name, cls, a, j, tx, ip = strsplit(",", recs[i])
+        local name, cls, a, j, tx, ip, stats = strsplit(",", recs[i])
         if NS.ValidateCharacterName then name = NS.ValidateCharacterName(name) else name = Norm(name) end
         -- Your own account's data always wins over synced data
         if name and not node.knownChars[name] then
             tx = math.min(MAX_CD, math.max(0, tonumber(tx) or 0))
             ip = math.min(MAX_CD, math.max(0, tonumber(ip) or 0))
+            -- Counts from before our last reset don't count
+            local st = NS.DecodeTxStats and NS.DecodeTxStats(stats)
+            if st and node.txStatsResetAt and st.since < node.txStatsResetAt then
+                st = { since = node.txStatsResetAt, counts = {}, crafts = {} }
+            end
             node.syncedChars[name] = {
                 classFile        = NS.CLASS_COLORS[cls or ""] and cls or nil,
                 hasAlchemy       = a == "1",
@@ -223,6 +234,7 @@ local function ApplyRecords(recs, fromName)
                 icyPrismCDUntil  = (ip > 0) and (now + ip) or 0,
                 cdUpdatedAt      = now,
                 syncedFrom       = fromName,
+                txStats          = st,
             }
             applied = applied + 1
         end
@@ -270,7 +282,13 @@ receiver:SetScript("OnEvent", function(self, event, prefix, message, channel, fr
     end
 
     local key = lname .. sess
-    if kind == "D" then
+    if kind == "R" then
+        local ts = tonumber(a1)
+        local node = NS.GetRealmData()
+        if ts and ts > (node.txStatsResetAt or 0) and ts <= time() + 86400 then
+            NS.ResetTransmuteStats(ts)
+        end
+    elseif kind == "D" then
         local buf = inbound[key] or { recs = {} }
         inbound[key] = buf
         for rec in (a1 or ""):gmatch("[^;]+") do
@@ -288,6 +306,7 @@ receiver:SetScript("OnEvent", function(self, event, prefix, message, channel, fr
         NS.FireCallback("SETTINGS_CHANGED")
         NS.FireCallback("ROSTER_CHANGED")
         NS.FireCallback("COOLDOWNS_UPDATED")
+        NS.FireCallback("TX_STATS_CHANGED")
         if a2 == "1" then
             SendOwnData(fromName, sess, false, quiet)
         end
@@ -315,7 +334,10 @@ end)
 -- targets, drop what's still queued for them, and say it once.
 local notFoundPattern
 if ERR_CHAT_PLAYER_NOT_FOUND_S then
-    notFoundPattern = "^" .. ERR_CHAT_PLAYER_NOT_FOUND_S:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)") .. "$"
+    -- "No player named '%s' is currently playing." -> "^No player named '(.+)' ..."
+    local p = ERR_CHAT_PLAYER_NOT_FOUND_S:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1")
+    p = p:gsub("%%s", "(.+)")
+    notFoundPattern = "^" .. p .. "$"
 end
 
 local function IsSyncTarget(lname)

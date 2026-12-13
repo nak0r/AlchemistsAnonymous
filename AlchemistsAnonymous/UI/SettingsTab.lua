@@ -314,7 +314,7 @@ function NS.BuildSettingsTab(parent)
     syncEnableBox:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Account Sync", 0.92, 0.84, 0.52)
-        GameTooltip:AddLine("Shares class and cooldown info only, using the Sync button beside each alt. Syncs are accepted only from alts in your roster. When off, this account ignores incoming syncs.", 0.78, 0.80, 0.85, true)
+        GameTooltip:AddLine("Shares class, cooldown and transmute history info only, using the Sync button beside each alt. Syncs are accepted only from alts in your roster. When off, this account ignores incoming syncs.", 0.78, 0.80, 0.85, true)
         GameTooltip:Show()
     end)
     syncEnableBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -353,6 +353,36 @@ function NS.BuildSettingsTab(parent)
         NS.ResetSettingsToDefault()
         NS.RefreshSettingsTab()
     end)
+
+    -- Transmute history reset: first click arms it, a second within 4s resets
+    local histBtn = NS.CreateWoWButton(panel, 130, 26, "Reset History", false)
+    histBtn:SetPoint("LEFT", resetBtn, "RIGHT", 8, 0)
+    local armedAt
+    local function Disarm()
+        armedAt = nil
+        histBtn:SetScript("OnUpdate", nil)
+        histBtn.label:SetText("Reset History")
+    end
+    histBtn:SetScript("OnClick", function(self)
+        if armedAt then
+            Disarm()
+            if NS.ResetTransmuteStats then NS.ResetTransmuteStats() end
+            NS.Print("Transmute history reset. Your other accounts reset on their next sync.")
+            return
+        end
+        armedAt = GetTime()
+        self.label:SetText("Click to confirm")
+        self:SetScript("OnUpdate", function()
+            if armedAt and GetTime() - armedAt > 4 then Disarm() end
+        end)
+    end)
+    histBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Reset Transmute History", 0.92, 0.84, 0.52)
+        GameTooltip:AddLine("Clears the transmute counts for all characters and starts counting from today. Synced accounts reset too on their next sync.", 0.78, 0.80, 0.85, true)
+        GameTooltip:Show()
+    end)
+    histBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     NS.RegisterCallback("SETTINGS_CHANGED", NS.RefreshSettingsTab)
     NS.RegisterCallback("ROSTER_CHANGED", NS.RefreshSettingsTab)

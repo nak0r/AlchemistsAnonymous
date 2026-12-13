@@ -11,6 +11,7 @@ local rosterOffset = 0
 local stepBadges = {}
 
 local cdLabel, rosterBoxScrollLabel, stockWarnFrame
+local txHistory -- transmute history box under the cooldown labels
 local stackValueText, stackDecBtn, stackIncBtn
 local addEditBox, clearOverridesBtn, selectAllCheck
 local addSelectedQueueBtn
@@ -109,8 +110,68 @@ local function LayoutTransmuteButton(b, canCraft)
     end
 end
 
+-- "Dec 1, 2026"
+local function FormatDay(ts)
+    return date("%b ", ts) .. tonumber(date("%d", ts)) .. date(", %Y", ts)
+end
+
+
+local function RefreshTxHistory()
+    if not txHistory or not mainFrame or not mainFrame:IsShown() then return end
+    if not NS.GetTransmuteTotals then return end
+    local t = NS.GetActiveTheme()
+    local totals = NS.GetTransmuteTotals()
+    txHistory.titleFS:SetText("|cff" .. t.headerGold .. "TRANSMUTE HISTORY|r")
+    local since = totals.since and ("Since " .. FormatDay(totals.since)) or "Not started"
+    txHistory.sinceFS:SetText("|cff9aa0ab" .. since .. " - |r|cfff2d47a" .. totals.total .. "|r|cff9aa0ab total|r")
+    for i = 1, #txHistory.cells do
+        local cell = txHistory.cells[i]
+        local n = totals.counts[cell.recipe.key] or 0
+        cell.icon:SetTexture(ResolveRecipeIcon(cell.recipe))
+        cell.icon:SetAlpha(n > 0 and 1 or 0.4)
+        if cell.srcIcon then
+            local rg = cell.recipe.reagents and cell.recipe.reagents[1]
+            cell.srcIcon:SetTexture(rg and GetItemIcon(rg.id) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            cell.srcIcon:SetAlpha(n > 0 and 1 or 0.4)
+        end
+        cell.countFS:SetText(n > 0 and ("|cfff2d47a" .. n .. "|r") or "|cff6b717c0|r")
+    end
+end
+
+local function ShowTxHistoryTooltip(self)
+    local totals = NS.GetTransmuteTotals and NS.GetTransmuteTotals()
+    if not totals then return end
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+    GameTooltip:AddLine("Transmute History", 0.92, 0.84, 0.52)
+    if totals.since then
+        local days = math.floor((time() - totals.since) / 86400)
+        GameTooltip:AddLine(string.format("Since %s (%d day%s)", FormatDay(totals.since), days, days == 1 and "" or "s"), 0.60, 0.63, 0.67)
+    end
+    local list = {}
+    for i = 1, #NS.TRANSMUTES do
+        local r = NS.TRANSMUTES[i]
+        local n = totals.counts[r.key] or 0
+        if n > 0 then table.insert(list, { r = r, n = n, i = i }) end
+    end
+    table.sort(list, function(a, b)
+        if a.n ~= b.n then return a.n > b.n end
+        return a.i < b.i
+    end)
+    if #list == 0 then
+        GameTooltip:AddLine("Nothing made yet.", 0.78, 0.80, 0.85)
+    end
+    for _, e in ipairs(list) do
+        local label = e.r.shortLabel:gsub("%->", ">")
+        GameTooltip:AddDoubleLine(label, tostring(e.n), 0.90, 0.91, 0.93, 0.95, 0.83, 0.48)
+    end
+    GameTooltip:AddLine("Gems and Eternals count items made (procs included); Icy Prism counts crafts. All your characters plus synced alts.", 0.60, 0.63, 0.67, true)
+    GameTooltip:AddLine("Reset in Settings.", 0.60, 0.63, 0.67)
+    GameTooltip:Show()
+end
+
 local function RefreshTransmutes()
     if not mainFrame or not mainFrame:IsShown() then return end
+    RefreshTxHistory()
     if NS.SyncCurrentCharacterCooldowns then
         NS.SyncCurrentCharacterCooldowns()
     end
@@ -931,6 +992,49 @@ local function BuildMainFrame()
         end
     end
 
+    -- Transmute history: the space right of the button grid, under the CD labels
+    local hist = CreateFrame("Frame", nil, txBox)
+    hist:SetPoint("TOPLEFT", TxColX(3) - 34 + 12, -29)
+    hist:SetPoint("BOTTOMRIGHT", txBox, "BOTTOMRIGHT", -12, 15)
+    NS.ApplyThemedSurface(hist, "input")
+    hist:EnableMouse(true)
+    hist:SetScript("OnEnter", ShowTxHistoryTooltip)
+    hist:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    hist.titleFS = hist:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    hist.titleFS:SetPoint("TOPLEFT", 8, -6)
+    hist.sinceFS = hist:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    hist.sinceFS:SetPoint("TOPLEFT", 8, -19)
+    hist.cells = {}
+    for i = 1, #NS.TRANSMUTES do
+        local col = (i - 1) % 3
+        local row = math.floor((i - 1) / 3)
+        local cell = CreateFrame("Frame", nil, hist)
+        cell:SetSize(52, 18)
+        cell:SetPoint("TOPLEFT", 8 + col * 54, -35 - row * 19)
+        cell.recipe = NS.TRANSMUTES[i]
+        cell.icon = cell:CreateTexture(nil, "ARTWORK")
+        cell.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        if cell.recipe.category == "Eternal" then
+            -- Source eternal > created eternal, slightly smaller to fit the cell
+            cell.srcIcon = cell:CreateTexture(nil, "ARTWORK")
+            cell.srcIcon:SetSize(12, 12)
+            cell.srcIcon:SetPoint("LEFT", 0, 0)
+            cell.srcIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            cell.arrowFS = cell:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            cell.arrowFS:SetPoint("LEFT", cell.srcIcon, "RIGHT", 1, 0)
+            cell.arrowFS:SetText("|cff8e939e>|r")
+            cell.icon:SetSize(12, 12)
+            cell.icon:SetPoint("LEFT", cell.arrowFS, "RIGHT", 1, 0)
+        else
+            cell.icon:SetSize(14, 14)
+            cell.icon:SetPoint("LEFT", 0, 0)
+        end
+        cell.countFS = cell:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        cell.countFS:SetPoint("LEFT", cell.icon, "RIGHT", 4, 0)
+        hist.cells[i] = cell
+    end
+    txHistory = hist
+
     -- ================= STEP 1: DISPATCH ITEM (LEFT COLUMN) =================
     local step1Box = CreateFrame("Frame", nil, batchPanel)
     step1Box:SetSize(232, 270)
@@ -1309,6 +1413,10 @@ end)
 
 NS.RegisterCallback("ROSTER_CHANGED", function()
     RefreshAllBatchViews()
+end)
+
+NS.RegisterCallback("TX_STATS_CHANGED", function()
+    RefreshTxHistory()
 end)
 
 NS.RegisterCallback("COOLDOWNS_UPDATED", function()

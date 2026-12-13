@@ -2,11 +2,18 @@ local addonName, NS = ...
 
 -- ---------------------------------------------------------------------------
 -- Quick Mail panel: a small window that mirrors Step 3 (shared report from
--- UI/QueueReport.lua). Opened from the "AA Queue" button on the mailbox inbox,
--- and shown automatically at the mailbox when the main window is closed
+-- UI/QueueReport.lua). Opened from the "AA Queue" button in the mailbox tab row,
+-- and shown beside the mailbox automatically when the main window is closed
 -- (Settings: "Auto-open Quick Mail panel at Mailbox").
 -- ---------------------------------------------------------------------------
 local panel, report, inboxBtn
+
+-- Top-aligned with the mailbox's visible edge, not its larger frame.
+local function AnchorBesideMailbox()
+    local region, _, ir, it = NS.GetVisibleRegion(MailFrame)
+    panel:ClearAllPoints()
+    panel:SetPoint("TOPLEFT", region, "TOPRIGHT", 6 - ir, -it)
+end
 
 local function ApplyPosition()
     local pos = NS.GetSettings().quickMailPos
@@ -78,11 +85,16 @@ local function BuildPanel()
     return p
 end
 
+-- At the mailbox (auto-open or the AA Queue button) the panel always opens
+-- next to it; if that spot is taken, other spots around the mailbox are tried
+-- before spots beside our other windows. The saved dragged position is only a
+-- fallback when the mailbox isn't open.
 function NS.ShowQuickMail()
     local p = BuildPanel()
-    ApplyPosition()
+    local atMailbox = MailFrame and MailFrame:IsShown()
+    if atMailbox then AnchorBesideMailbox() else ApplyPosition() end
     p:Show()
-    NS.PlaceWindowClear(p)
+    NS.PlaceWindowClear(p, atMailbox and { prefer = MailFrame } or nil)
     report:Refresh()
 end
 
@@ -95,20 +107,68 @@ function NS.ToggleQuickMail()
     end
 end
 
--- "AA Queue" button on the mailbox Inbox tab
-local function CreateInboxButton()
-    if inboxBtn or not InboxFrame then return end
-    inboxBtn = NS.CreateWoWButton(InboxFrame, 70, 20, "AA Queue", true)
-    -- Outside the window's top-right edge, above the dropdown and x buttons,
-    -- nudged left of the curved corner. Anchored to the close button, which
-    -- marks the visible corner in both the default UI and ElvUI.
-    local closeBtn = InboxCloseButton or MailFrameCloseButton
-    if closeBtn then
-        inboxBtn:SetPoint("BOTTOMRIGHT", closeBtn, "TOPRIGHT", -12, 4)
-    elseif MailFrame then
-        inboxBtn:SetPoint("BOTTOMRIGHT", MailFrame, "TOPRIGHT", -40, 0)
+-- "AA Queue" button in the mailbox's bottom tab row (Inbox / Send Mail and
+-- any tabs other addons add, e.g. a History tab). It sits right of whichever
+-- tab in that row is rightmost, re-checked each time the mailbox opens, so it
+-- never covers a tab added by another addon.
+-- True if f is anchored (directly or through a chain) to our button; anchoring
+-- the button to such a frame would be circular.
+local function AnchoredToButton(f)
+    for _ = 1, 10 do
+        local found
+        for n = 1, f:GetNumPoints() do
+            local _, rel = f:GetPoint(n)
+            if rel == inboxBtn then return true end
+            if rel and rel ~= UIParent and rel ~= MailFrame then found = rel end
+        end
+        if not found then return false end
+        f = found
     end
-    inboxBtn:SetFrameLevel(InboxFrame:GetFrameLevel() + 5)
+    return false
+end
+
+local function FindRightmostMailTab()
+    local tab1 = MailFrameTab1
+    if not tab1 or not tab1:GetBottom() then return nil end
+    local rowB, rowT = tab1:GetBottom(), tab1:GetTop()
+    local best, bestR
+    local function consider(f)
+        if not f or f == inboxBtn or not f:IsShown() or AnchoredToButton(f) then return end
+        local l, r, b, t = f:GetLeft(), f:GetRight(), f:GetBottom(), f:GetTop()
+        if not (l and r and b and t) then return end
+        local mid = (b + t) / 2
+        if mid >= rowB and mid <= rowT and l >= tab1:GetLeft() - 1 and (not bestR or r > bestR) then
+            best, bestR = f, r
+        end
+    end
+    local i = 1
+    while _G["MailFrameTab" .. i] do
+        consider(_G["MailFrameTab" .. i])
+        i = i + 1
+    end
+    -- Tabs other addons parent to the mailbox under their own names.
+    local kids = { MailFrame:GetChildren() }
+    for k = 1, #kids do
+        if kids[k]:IsObjectType("Button") then consider(kids[k]) end
+    end
+    return best
+end
+
+local function PositionInboxButton()
+    if not inboxBtn then return end
+    inboxBtn:ClearAllPoints()
+    local tab = FindRightmostMailTab()
+    if tab then
+        inboxBtn:SetPoint("LEFT", tab, "RIGHT", 4, 0)
+    else
+        inboxBtn:SetPoint("BOTTOMLEFT", MailFrame, "BOTTOMLEFT", 180, 50)
+    end
+end
+
+local function CreateInboxButton()
+    if inboxBtn or not MailFrame then return end
+    inboxBtn = NS.CreateWoWButton(MailFrame, 70, 20, "AA Queue", true)
+    inboxBtn:SetFrameLevel(MailFrame:GetFrameLevel() + 5)
     inboxBtn:SetScript("OnClick", function() NS.ToggleQuickMail() end)
     inboxBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -117,21 +177,41 @@ local function CreateInboxButton()
         GameTooltip:Show()
     end)
     inboxBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    PositionInboxButton()
 end
 
 NS.RegisterCallback("ADDON_READY", CreateInboxButton)
+
+-- Mailbox open work runs a moment after MAIL_SHOW, once the mailbox and any
+-- tabs other addons add on MAIL_SHOW are laid out.
+local MAIL_SETTLE = 0.05
+local pendingAutoOpen = false
+local settle = CreateFrame("Frame")
+settle:Hide()
+settle:SetScript("OnUpdate", function(self, elapsed)
+    self.t = (self.t or 0) + elapsed
+    if self.t < MAIL_SETTLE then return end
+    self:Hide()
+    if not (MailFrame and MailFrame:IsShown()) then return end
+    PositionInboxButton()
+    if pendingAutoOpen then
+        pendingAutoOpen = false
+        local main = AlchemistsAnonymousMainFrame
+        if not (main and main:IsShown()) then NS.ShowQuickMail() end
+    end
+end)
 
 -- Registered after MainFrame.lua's handler (load order), so the main window
 -- has already decided whether to auto-open by the time this runs.
 NS.RegisterCallback("MAIL_OPENED", function()
     CreateInboxButton()
-    local main = AlchemistsAnonymousMainFrame
-    if NS.GetSettings().quickMailAutoOpen ~= false and not (main and main:IsShown()) then
-        NS.ShowQuickMail()
-    end
+    pendingAutoOpen = NS.GetSettings().quickMailAutoOpen ~= false
+    settle.t = 0
+    settle:Show()
 end)
 
 NS.RegisterCallback("MAIL_ENDED", function()
+    pendingAutoOpen = false
     if panel then panel:Hide() end
 end)
 

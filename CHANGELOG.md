@@ -2,6 +2,17 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.34] - 2026-12-12
+
+### Added
+* **Transmute History (`Stats.lua`, `UI/MainFrame.lua`):** A **Transmute History** box under the cooldowns counts items made per recipe (proc extras included; `Icy Prism` counts crafts), saved per character and totalled with synced alts.
+* **Materials Used (`UI/LogTab.lua`):** History Log has a **Materials Used** view listing crafts and reagents used per recipe since the history started.
+* **Reset History (`UI/SettingsTab.lua`, `Sync.lua`):** Settings button (click twice to confirm) clears transmute history; the reset passes to your other accounts on their next sync.
+
+### Changed
+* **Sync Carries History (`Sync.lua`):** Account sync now also shares transmute history.
+* **Mailbox Placement (`UI/Widgets.lua`, `UI/QuickMail.lua`):** The **AA Queue** button sits right of the mailbox's last tab (including tabs other addons add). The Quick Mail panel and window placement line up with the mailbox's visible edge (ElvUI backdrop or default art), and spots beside the mailbox are tried first.
+
 ## [0.4.33] - 2026-12-12
 
 ### Added

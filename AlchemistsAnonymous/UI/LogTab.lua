@@ -4,6 +4,77 @@ local logPanel, summaryFS, filterBox, clearBtn, scrollHintFS, rowFrames = nil, n
 local logOffset = 0
 local LOG_VISIBLE_ROWS = 15 -- fills the tab down to the scroll hint
 local logScrollBar
+local logView = "mail"           -- "mail" or "materials"
+local mailViewBtn, matsViewBtn, matsFrame
+local matsRows = {}
+local MATS_X0, MATS_COL_W = 240, 132 -- material columns in Materials Used rows
+
+local function FormatDay(ts)
+    return date("%b ", ts) .. tonumber(date("%d", ts)) .. date(", %Y", ts)
+end
+
+local function ItemName(id)
+    local cat = NS.GetCatalogEntry and NS.GetCatalogEntry(id)
+    return (cat and cat.name) or (GetItemInfo and GetItemInfo(id)) or ("Item " .. id)
+end
+
+-- Materials Used view: one row per recipe, crafts x each reagent's count
+local function RefreshMaterials()
+    local totals = NS.GetTransmuteTotals and NS.GetTransmuteTotals()
+    if not totals then return end
+    local since = totals.since and FormatDay(totals.since) or "today"
+    summaryFS:SetText("|cffb4b8c2Materials used since|r |cffd9ba66" .. since
+        .. "|r  |cff8e939e(all characters + synced alts; procs use no extra materials)|r")
+    for i = 1, #matsRows do
+        local row = matsRows[i]
+        local r = row.recipe
+        local crafts = totals.crafts[r.key] or 0
+        local tex = r.resultItemID and GetItemIcon(r.resultItemID) or r.fallbackIcon
+        row.icon:SetTexture(tex)
+        row.icon:SetAlpha(crafts > 0 and 1 or 0.4)
+        row.nameFS:SetText((crafts > 0 and "|cffe6e8ed" or "|cff6b717c") .. r.shortLabel:gsub("%->", ">") .. "|r")
+        row.craftsFS:SetText(crafts > 0 and string.format("|cffd9ba66%d|r |cff8e939ecraft%s|r", crafts, crafts == 1 and "" or "s")
+            or "|cff6b717c0 crafts|r")
+        for k = 1, #row.mats do
+            local slot = row.mats[k]
+            local rg = r.reagents and r.reagents[k]
+            if rg then
+                local used = crafts * (rg.count or 1)
+                slot.icon:SetTexture(GetItemIcon(rg.id))
+                slot.icon:SetAlpha(used > 0 and 1 or 0.4)
+                slot.fs:SetText(string.format("%s%s|r %s%d|r", used > 0 and "|cffc8ccd4" or "|cff6b717c",
+                    ItemName(rg.id), used > 0 and "|cff6bd184" or "|cff6b717c", used))
+                slot.icon:Show()
+                slot.fs:Show()
+            else
+                slot.icon:Hide()
+                slot.fs:Hide()
+            end
+        end
+    end
+end
+
+local function Show(f, on) if f then if on then f:Show() else f:Hide() end end end
+
+local function SetLogView(view)
+    logView = view
+    local mail = view == "mail"
+    for i = 1, #rowFrames do if not mail then rowFrames[i]:Hide() end end
+    Show(filterBox, mail)
+    Show(clearBtn, mail)
+    if logScrollBar and not mail then logScrollBar:Hide() end
+    if scrollHintFS and not mail then scrollHintFS:Hide() end
+    Show(matsFrame, not mail)
+    local t = NS.GetActiveTheme()
+    for _, b in ipairs({ mailViewBtn, matsViewBtn }) do
+        if b then
+            local on = (b == mailViewBtn) == mail
+            b._customBorder = on and t.accentColor or nil
+            b:RefreshTheme()
+        end
+    end
+    NS.RefreshHistoryTab()
+end
 
 local function FormatHistoryItemText(entry)
     local items = NS.GetHistoryEntryItems and NS.GetHistoryEntryItems(entry) or {}
@@ -31,6 +102,10 @@ end
 
 function NS.RefreshHistoryTab()
     if not logPanel or not logPanel:IsShown() then return end
+    if logView == "materials" then
+        RefreshMaterials()
+        return
+    end
     local todayC, weekC, allC = NS.GetHistorySummary()
     summaryFS:SetText(string.format(
         "|cffb4b8c2Items Sent:|r  Today: |cff6bd184%d|r  |  7 Days: |cffd9ba66%d|r  |  Total: |cffe6e8ed%d|r",
@@ -88,14 +163,23 @@ function NS.BuildHistoryTab(parent)
     panel:SetPoint("BOTTOMRIGHT", -16, 16)
     panel:EnableMouseWheel(true)
     panel:SetScript("OnMouseWheel", function(self, delta)
+        if logView ~= "mail" then return end
         logOffset = logOffset - delta
         NS.RefreshHistoryTab()
     end)
     panel:Hide()
     logPanel = panel
 
+    -- Sub-tabs: delivery log / materials used by transmutes
+    mailViewBtn = NS.CreateWoWButton(panel, 72, 22, "Mail Log", false)
+    mailViewBtn:SetPoint("TOPLEFT", 4, -4)
+    mailViewBtn:SetScript("OnClick", function() SetLogView("mail") end)
+    matsViewBtn = NS.CreateWoWButton(panel, 104, 22, "Materials Used", false)
+    matsViewBtn:SetPoint("LEFT", mailViewBtn, "RIGHT", 4, 0)
+    matsViewBtn:SetScript("OnClick", function() SetLogView("materials") end)
+
     summaryFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    summaryFS:SetPoint("TOPLEFT", 4, -8)
+    summaryFS:SetPoint("LEFT", matsViewBtn, "RIGHT", 12, 0)
 
     filterBox = NS.CreateDarkEditBox(panel, 180, 22, false)
     filterBox:SetPoint("TOPRIGHT", -96, -4)
@@ -172,6 +256,44 @@ function NS.BuildHistoryTab(parent)
     scrollHintFS:SetPoint("BOTTOMRIGHT", -6, 2)
     scrollHintFS:Hide()
 
+    matsFrame = CreateFrame("Frame", nil, panel)
+    matsFrame:SetPoint("TOPLEFT", 4, -30)
+    matsFrame:SetSize(764, #NS.TRANSMUTES * 24)
+    matsFrame:Hide()
+    for i = 1, #NS.TRANSMUTES do
+        local row = CreateFrame("Frame", nil, matsFrame)
+        row:SetSize(764, 22)
+        row:SetPoint("TOPLEFT", 0, -((i - 1) * 24))
+        NS.ApplyThemedSurface(row, "row")
+        row.recipe = NS.TRANSMUTES[i]
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(16, 16)
+        row.icon:SetPoint("LEFT", 8, 0)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.nameFS:SetPoint("LEFT", 30, 0)
+        row.craftsFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.craftsFS:SetPoint("LEFT", 150, 0)
+        -- One icon + label per material, in fixed columns so they line up
+        row.mats = {}
+        for k = 1, 4 do
+            local slot = {}
+            slot.icon = row:CreateTexture(nil, "ARTWORK")
+            slot.icon:SetSize(14, 14)
+            slot.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            slot.icon:SetPoint("LEFT", MATS_X0 + (k - 1) * MATS_COL_W, 0)
+            slot.fs = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            slot.fs:SetPoint("LEFT", slot.icon, "RIGHT", 4, 0)
+            slot.fs:SetWidth(MATS_COL_W - 22)
+            slot.fs:SetJustifyH("LEFT")
+            slot.fs:SetWordWrap(false)
+            row.mats[k] = slot
+        end
+        matsRows[i] = row
+    end
+
+    SetLogView("mail")
     NS.RegisterCallback("HISTORY_CHANGED", NS.RefreshHistoryTab)
+    NS.RegisterCallback("TX_STATS_CHANGED", NS.RefreshHistoryTab)
     return panel
 end

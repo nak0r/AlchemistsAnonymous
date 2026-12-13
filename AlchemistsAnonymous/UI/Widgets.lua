@@ -343,6 +343,32 @@ local function GetRect(frame)
     return l * k, b * k, (l + w) * k, (b + h) * k
 end
 
+-- The mailbox frame is bigger than what's drawn (empty space on the right and
+-- top of the Blizzard art). Skins like ElvUI draw a .backdrop over the visible
+-- part; without one, these insets match the default art.
+local VISIBLE_INSETS = { MailFrame = { 11, 32, 12, 76 } } -- left, right, top, bottom
+
+-- Returns the frame to anchor to for the visible edge of a window, plus the
+-- insets (left, right, top, bottom) from that frame to the visible edge.
+function NS.GetVisibleRegion(frame)
+    local bd = frame and frame.backdrop
+    if bd and bd.GetRect and bd:IsShown() and bd:GetRect() then
+        return bd, 0, 0, 0, 0
+    end
+    local ins = frame and VISIBLE_INSETS[frame:GetName() or ""]
+    if ins then return frame, ins[1], ins[2], ins[3], ins[4] end
+    return frame, 0, 0, 0, 0
+end
+
+-- Rect of the visible part of a frame, in UIParent units.
+local function GetVisibleRect(frame)
+    local region, il, ir, it, ib = NS.GetVisibleRegion(frame)
+    local l, b, r, t = GetRect(region)
+    if not l then return nil end
+    local k = region:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return l + il * k, b + ib * k, r - ir * k, t - it * k
+end
+
 local function OverlapArea(al, ab, ar, at, bl, bb, br, bt)
     local w = math.min(ar, br) - math.max(al, bl)
     local h = math.min(at, bt) - math.max(ab, bb)
@@ -350,14 +376,17 @@ local function OverlapArea(al, ab, ar, at, bl, bb, br, bt)
     return w * h
 end
 
-local function CollectObstacles(frame, ignore)
-    local list = {}
+local function CollectObstacles(frame, ignore, prefer)
+    local list, seen = {}, {}
     local function add(f)
-        if f and f ~= frame and f ~= ignore and f:IsShown() then
-            local l, b, r, t = GetRect(f)
+        if f and not seen[f] and f ~= frame and f ~= ignore and f:IsShown() then
+            seen[f] = true
+            local l, b, r, t = GetVisibleRect(f)
             if l then list[#list + 1] = { l, b, r, t } end
         end
     end
+    -- Preferred frame first, so its spots are tried before any other window's.
+    add(prefer)
     for f in pairs(managedWindows) do add(f) end
     for _, name in ipairs(EXTERNAL_OBSTACLES) do add(_G[name]) end
     return list
@@ -379,6 +408,7 @@ end
 -- opts.attachTo: anchor the result relative to this frame so it follows it.
 -- opts.ignore: a frame not to avoid.
 -- opts.noRaise: don't bring the window to the front.
+-- opts.prefer: try spots beside this frame first (e.g. the mailbox).
 -- Returns true if the window was moved.
 function NS.PlaceWindowClear(frame, opts)
     if not frame or not frame:IsShown() then return false end
@@ -388,7 +418,7 @@ function NS.PlaceWindowClear(frame, opts)
     local l, b, r, t = GetRect(frame)
     if not l then return false end
     local w, h = r - l, t - b
-    local obstacles = CollectObstacles(frame, opts.ignore)
+    local obstacles = CollectObstacles(frame, opts.ignore, opts.prefer)
     local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
     local bestOverlap = TotalOverlap(l, b, r, t, obstacles)
     -- Partly off screen: clamping will push it back over whatever is beside it.
