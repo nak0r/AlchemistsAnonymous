@@ -2,6 +2,12 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.37] - 2026-12-12
+
+### Changed
+* **Transmute Layout (`UI/MainFrame.lua`):** Transmute buttons are sized to their widest label (room for a 2-digit count), and the Transmute History box widens left into the freed space with its counts spread out.
+* **Stock Warning (`UI/MainFrame.lua`):** Tooltip reads "N alts selected" instead of "N checked alts".
+
 ## [0.4.36] - 2026-12-12
 
 ### Changed

@@ -903,7 +903,27 @@ local function BuildMainFrame()
 
     -- Shared column grid so Gem, Eternal and JC buttons line up.
     -- The 34px gap leaves room for the "JC:" label before column 3.
-    local TX_BTN_W, TX_COL_GAP, TX_COL_X0 = 150, 34, 68
+    -- Button width is measured from the widest label (with a 2-digit count)
+    -- in the button font, so it is as narrow as possible without truncating.
+    local TX_COL_GAP, TX_COL_X0 = 34, 68
+    local TX_BTN_W
+    do
+        local probe = txBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local need = 0
+        for i = 1, #NS.TRANSMUTES do
+            local r = NS.TRANSMUTES[i]
+            local isEt = r.category == "Eternal"
+            local label = isEt and r.shortLabel:gsub("%s*%->%s*", " > ") or r.shortLabel
+            probe:SetText(label .. " (99)")
+            local textW = math.ceil(probe:GetStringWidth())
+            -- Eternal: icon at each edge (6 + 14 + 4 clearance), text centered.
+            -- Others: 4 + icon 14 + 3 + text + 4.
+            local w = isEt and (textW + 2 * (6 + 14 + 4)) or (textW + 25)
+            if w > need then need = w end
+        end
+        probe:Hide()
+        TX_BTN_W = (need > 60) and math.min(150, need) or 150
+    end
     local function TxColX(col) return TX_COL_X0 + col * (TX_BTN_W + TX_COL_GAP) end
     local gemIdx = 0
     local etCol = 0
@@ -994,7 +1014,8 @@ local function BuildMainFrame()
 
     -- Transmute history: the space right of the button grid, under the CD labels
     local hist = CreateFrame("Frame", nil, txBox)
-    hist:SetPoint("TOPLEFT", TxColX(3) - 34 + 12, -29)
+    local histLeft = TxColX(3) - TX_COL_GAP + 10
+    hist:SetPoint("TOPLEFT", histLeft, -29)
     hist:SetPoint("BOTTOMRIGHT", txBox, "BOTTOMRIGHT", -12, 15)
     NS.ApplyThemedSurface(hist, "input")
     hist:EnableMouse(true)
@@ -1005,12 +1026,15 @@ local function BuildMainFrame()
     hist.sinceFS = hist:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     hist.sinceFS:SetPoint("TOPLEFT", 8, -19)
     hist.cells = {}
+    -- Spread the 3 count columns over the box's width
+    local histW = txBox:GetWidth() - 12 - histLeft
+    local cellStep = math.max(54, math.floor((histW - 16) / 3))
     for i = 1, #NS.TRANSMUTES do
         local col = (i - 1) % 3
         local row = math.floor((i - 1) / 3)
         local cell = CreateFrame("Frame", nil, hist)
         cell:SetSize(52, 18)
-        cell:SetPoint("TOPLEFT", 8 + col * 54, -35 - row * 19)
+        cell:SetPoint("TOPLEFT", 8 + col * cellStep, -35 - row * 19)
         cell.recipe = NS.TRANSMUTES[i]
         cell.icon = cell:CreateTexture(nil, "ARTWORK")
         cell.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -1175,7 +1199,7 @@ local function BuildMainFrame()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Stock Warning", 0.92, 0.84, 0.52)
         GameTooltip:AddLine("Item: |cff" .. qHex .. d.itemName .. "|r", 0.85, 0.88, 0.92)
-        GameTooltip:AddLine(string.format("Needed: %d (%d checked alt%s)", d.needed, d.altCount, d.altCount == 1 and "" or "s"), 0.85, 0.88, 0.92)
+        GameTooltip:AddLine(string.format("Needed: %d (%d alt%s selected)", d.needed, d.altCount, d.altCount == 1 and "" or "s"), 0.85, 0.88, 0.92)
         GameTooltip:AddLine(string.format("In bags: %d", d.have), 0.85, 0.88, 0.92)
         GameTooltip:AddLine(string.format("Short: %d", d.short), 0.90, 0.40, 0.40)
         GameTooltip:Show()
