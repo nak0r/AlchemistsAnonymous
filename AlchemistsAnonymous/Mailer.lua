@@ -42,6 +42,7 @@ local function SaveStagedQueueToRealm(sq)
     if not NS.GetRealmData then return end
     local node = NS.GetRealmData()
     node.mailQueue = {}
+    if #(sq or {}) == 0 then state.queueRestored = false end
     for i = 1, #(sq or {}) do
         local copy = CloneStagedEntry(sq[i])
         if copy then
@@ -65,6 +66,9 @@ function NS.SyncStagedQueueFromSaved()
         end
     end
     state.stagedQueue = restored
+    -- A queue loaded from saved data may already have been sent, if the game
+    -- crashed after sending but before saving. First Start asks to confirm.
+    state.queueRestored = #restored > 0
     return state.stagedQueue
 end
 
@@ -1228,11 +1232,24 @@ function NS.StartOrToggleBatch()
             SetStatus(reason)
             return
         end
+        local sq = EnsureStagedQueueInitialized()
+        if state.queueRestored and #sq > 0 then
+            local now = GetTime()
+            if not state.restoredWarnAt or now - state.restoredWarnAt > 10 then
+                state.restoredWarnAt = now
+                NS.Print("This queue was restored from your last session. If the game crashed or "
+                    .. "disconnected after you sent it, these items may already be in the mail. "
+                    .. "Check your recipients, then click SEND IT! again within 10 seconds to send.")
+                SetStatus("Restored queue: click SEND IT! again to send")
+                return
+            end
+            state.queueRestored = false
+            state.restoredWarnAt = nil
+        end
         local settings = NS.GetSettings()
         local selID = settings.dispatchItemID or NS.SCARLET_RUBY_ID
         local cat = NS.GetCatalogEntry(selID)
 
-        local sq = EnsureStagedQueueInitialized()
         state.queue = BuildGroupedRecipientEntries(sq, selID, tonumber(settings.stackSize) or 5)
         state.pos = 1
         state.itemID = selID

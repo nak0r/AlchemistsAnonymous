@@ -281,10 +281,12 @@ local function ShowTxHistoryTooltip(self)
     end
     for _, e in ipairs(list) do
         local label = e.r.shortLabel:gsub("%->", ">")
-        GameTooltip:AddDoubleLine(label, tostring(e.n), 0.90, 0.91, 0.93, 0.95, 0.83, 0.48)
+        local procs = e.r.key ~= "icyprism" and math.max(0, e.n - (totals.crafts[e.r.key] or e.n)) or 0
+        local right = procs > 0 and string.format("%d |cff6bd184(+%d)|r", e.n, procs) or tostring(e.n)
+        GameTooltip:AddDoubleLine(label, right, 0.90, 0.91, 0.93, 0.95, 0.83, 0.48)
     end
-    GameTooltip:AddLine("Gems and Eternals count items made (procs included); Icy Prism counts crafts. All your characters plus synced alts.", 0.60, 0.63, 0.67, true)
-    GameTooltip:AddLine("Reset in Settings.", 0.60, 0.63, 0.67)
+    GameTooltip:AddLine("Gems and Eternals count items made, procs in green; Icy Prism counts crafts. All your characters plus synced alts.", 0.60, 0.63, 0.67, true)
+    GameTooltip:AddLine("Proc rates: History Log > Procs. Reset in Settings.", 0.60, 0.63, 0.67)
     GameTooltip:Show()
 end
 

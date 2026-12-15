@@ -2,6 +2,25 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.43] - 2026-12-15
+
+### Fixed
+* **Cooldown Timers (`Transmute.lua`, `Roster.lua`):** Cooldowns longer than 8 days are ignored, so a bad client reading no longer shows alts as roughly 1200h on cooldown. Bad saved timers are cleared on the next login or craft check.
+
+## [0.4.42] - 2026-12-14
+
+### Fixed
+* **Transmute History Counts (`Init.lua`, `Stats.lua`):** Corrected the gem transmute spell IDs, which made Cardinal Ruby count as King's Amber, King's Amber as Ametrine, and Majestic Zircon as Eye of Zul (procs on those were lost). Gem crafts are now credited by the gem created. Reset Transmute History in Settings once to clear old counts.
+
+### Added
+* **Procs View (`UI/LogTab.lua`):** History Log > **Procs** lists crafts, items made, procs (extra items) and proc rate per transmute, plus an all-transmutes total. The Transmute History tooltip shows procs as `(+N)`.
+
+## [0.4.41] - 2026-12-13
+
+### Added
+* **Sync Recovery (`Sync.lua`):** Account sync also sends back the other account's copy of your characters' running cooldowns and Transmute History. If your game crashed before saving, the next sync restores them (newer cooldowns and higher counts win). Older versions ignore it.
+* **Restored Queue Guard (`Mailer.lua`):** A mail queue loaded from your last session asks you to click **SEND IT!** a second time before sending, since a crash after sending can bring back a queue that was already mailed.
+
 ## [0.4.40] - 2026-12-13
 
 ### Fixed

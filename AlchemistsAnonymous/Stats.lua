@@ -14,22 +14,40 @@ local addonName, NS = ...
 -- sync, so whichever account reset last wins on both.
 --
 -- Detection: a successful cast of a recipe opens a short window; "You create:"
--- loot lines for that recipe's item during it are added up. Both Eternal
--- transmutes make Eternal Fire, so the cast decides which one gets the count.
+-- loot lines for that recipe's item during it are added up. Each gem is made
+-- by one recipe only, so the created gem decides which recipe gets the count.
+-- Both Eternal transmutes make Eternal Fire, so for those the cast decides.
 -- If no loot line shows up in time, the craft counts as 1 item.
+-- Procs (extra items) = items made - crafts.
 -- ---------------------------------------------------------------------------
 
 local CREATE_WINDOW = 2.0   -- seconds after a cast to collect "You create" lines
 local EARLY_WINDOW = 1.0    -- a create line seen just before the cast event
 
 local recipeBySpell = {}    -- [spellName] = recipe (English and localized)
+local recipeByItem = {}     -- [itemID] = recipe, for items only one transmute makes (gems)
 
 local function BuildSpellLookup()
     for i = 1, #NS.TRANSMUTES do
         local r = NS.TRANSMUTES[i]
         if r.spellName then recipeBySpell[r.spellName] = r end
+    end
+    -- Localized names never replace an English name already mapped
+    for i = 1, #NS.TRANSMUTES do
+        local r = NS.TRANSMUTES[i]
         local localName = r.spellID and GetSpellInfo and GetSpellInfo(r.spellID)
-        if localName then recipeBySpell[localName] = r end
+        if localName and not recipeBySpell[localName] then recipeBySpell[localName] = r end
+    end
+    local makers = {}
+    for i = 1, #NS.TRANSMUTES do
+        local r = NS.TRANSMUTES[i]
+        if r.resultItemID and r.key ~= "icyprism" then
+            makers[r.resultItemID] = (makers[r.resultItemID] or 0) + 1
+        end
+    end
+    for i = 1, #NS.TRANSMUTES do
+        local r = NS.TRANSMUTES[i]
+        if r.resultItemID and makers[r.resultItemID] == 1 then recipeByItem[r.resultItemID] = r end
     end
 end
 
@@ -168,8 +186,22 @@ local recentCreates = {} -- { itemID, amount, at } seen with no open cast
 
 local function FinishPending()
     if not pending then return end
-    if pending.got == 0 then AddCount(pending.recipe, 1, 0) end
+    if pending.got == 0 then AddCount(pending.recipe, 1, 1) end
     pending = nil
+end
+
+-- Does a created item belong to the open cast? Gem casts accept any gem a
+-- transmute makes (the gem then decides the recipe).
+local function MatchesPending(p, itemID)
+    if itemID == p.recipe.resultItemID then return true end
+    return p.recipe.category == "Gem" and recipeByItem[itemID] ~= nil
+end
+
+-- Adds created items to the open cast; the first line also adds the craft.
+local function Credit(p, itemID, amount)
+    local r = recipeByItem[itemID] or p.recipe
+    AddCount(r, amount, p.got == 0 and 1 or 0)
+    p.got = p.got + amount
 end
 
 local function EscapePattern(fmt)
@@ -206,24 +238,21 @@ local function OnCastSucceeded(spellName)
         AddCount(recipe, 1, 1) -- crafts, not items
         return
     end
-    AddCount(recipe, 0, 1)
     pending = { recipe = recipe, at = GetTime(), got = 0 }
     -- A create line that arrived just before the cast event
     local now = GetTime()
     for i = #recentCreates, 1, -1 do
         local c = recentCreates[i]
-        if now - c.at <= EARLY_WINDOW and c.itemID == recipe.resultItemID then
-            pending.got = pending.got + c.amount
-            AddCount(recipe, c.amount)
+        if now - c.at <= EARLY_WINDOW and MatchesPending(pending, c.itemID) then
+            Credit(pending, c.itemID, c.amount)
             table.remove(recentCreates, i)
         end
     end
 end
 
 local function OnCreate(itemID, amount)
-    if pending and itemID == pending.recipe.resultItemID then
-        pending.got = pending.got + amount
-        AddCount(pending.recipe, amount)
+    if pending and MatchesPending(pending, itemID) then
+        Credit(pending, itemID, amount)
         return
     end
     local now = GetTime()
@@ -235,12 +264,15 @@ end
 
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("PLAYER_LOGIN")
+watcher:RegisterEvent("PLAYER_LOGOUT")
 watcher:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 watcher:RegisterEvent("CHAT_MSG_LOOT")
 watcher:SetScript("OnEvent", function(self, event, arg1, arg2)
     if event == "PLAYER_LOGIN" then
         BuildSpellLookup()
         MyStats() -- starts the count for this character
+    elseif event == "PLAYER_LOGOUT" then
+        FinishPending() -- don't lose a craft still waiting for its loot line
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if arg1 == "player" then OnCastSucceeded(arg2) end
     elseif event == "CHAT_MSG_LOOT" then

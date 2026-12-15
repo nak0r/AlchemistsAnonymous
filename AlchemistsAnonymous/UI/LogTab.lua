@@ -4,9 +4,17 @@ local logPanel, summaryFS, filterBox, clearBtn, scrollHintFS, rowFrames = nil, n
 local logOffset = 0
 local LOG_VISIBLE_ROWS = 15 -- fills the tab down to the scroll hint
 local logScrollBar
-local logView = "mail"           -- "mail" or "materials"
-local mailViewBtn, matsViewBtn, matsFrame
+local logView = "mail"           -- "mail", "procs" or "materials"
+local mailViewBtn, procsViewBtn, matsViewBtn, matsFrame, procsFrame
 local matsRows = {}
+local procsRows, procsTotalRow = {}, nil
+-- Procs view: right edges of the number columns
+local PROCS_COLS = {
+    { key = "crafts", label = "Crafts",    right = 300 },
+    { key = "made",   label = "Made",      right = 390 },
+    { key = "procs",  label = "Procs",     right = 480 },
+    { key = "rate",   label = "Proc Rate", right = 580 },
+}
 local MATS_X0, MATS_COL_W = 240, 132 -- material columns in Materials Used rows
 
 local function FormatDay(ts)
@@ -54,6 +62,43 @@ local function RefreshMaterials()
     end
 end
 
+-- Procs view: crafts, items made, extra items (procs) and proc rate per recipe.
+-- Icy Prism is left out: it counts crafts only and has no procs.
+local function SetProcsRow(row, crafts, made, isTotal)
+    local procs = math.max(0, made - crafts)
+    local on = crafts > 0
+    local num = isTotal and "|cffe6e8ed" or "|cfff2d47a"
+    local dim = "|cff6b717c"
+    row.cols.crafts:SetText((on and num or dim) .. crafts .. "|r")
+    row.cols.made:SetText((on and num or dim) .. made .. "|r")
+    row.cols.procs:SetText((procs > 0 and "|cff6bd184" or dim) .. procs .. "|r")
+    row.cols.rate:SetText(on and string.format("%s%.1f%%|r", procs > 0 and "|cff6bd184" or dim, procs / crafts * 100)
+        or (dim .. "-|r"))
+end
+
+local function RefreshProcs()
+    local totals = NS.GetTransmuteTotals and NS.GetTransmuteTotals()
+    if not totals then return end
+    local since = totals.since and FormatDay(totals.since) or "today"
+    summaryFS:SetText("|cffb4b8c2Transmute procs since|r |cffd9ba66" .. since
+        .. "|r  |cff8e939e(all characters + synced alts; procs = extra items)|r")
+    local sumCrafts, sumMade = 0, 0
+    for i = 1, #procsRows do
+        local row = procsRows[i]
+        local r = row.recipe
+        local crafts = totals.crafts[r.key] or 0
+        local made = totals.counts[r.key] or 0
+        sumCrafts, sumMade = sumCrafts + crafts, sumMade + made
+        local tex = r.resultItemID and GetItemIcon(r.resultItemID) or r.fallbackIcon
+        row.icon:SetTexture(tex)
+        row.icon:SetAlpha(crafts > 0 and 1 or 0.4)
+        row.nameFS:SetText((crafts > 0 and "|cffe6e8ed" or "|cff6b717c") .. r.shortLabel:gsub("%->", ">") .. "|r")
+        SetProcsRow(row, crafts, made)
+    end
+    procsTotalRow.nameFS:SetText("|cffd9ba66All transmutes|r")
+    SetProcsRow(procsTotalRow, sumCrafts, sumMade, true)
+end
+
 local function Show(f, on) if f then if on then f:Show() else f:Hide() end end end
 
 local function SetLogView(view)
@@ -64,11 +109,22 @@ local function SetLogView(view)
     Show(clearBtn, mail)
     if logScrollBar and not mail then logScrollBar:Hide() end
     if scrollHintFS and not mail then scrollHintFS:Hide() end
-    Show(matsFrame, not mail)
+    Show(matsFrame, view == "materials")
+    Show(procsFrame, view == "procs")
+    -- Summary stops at the filter box in the mail view, else uses the full width
+    summaryFS:ClearAllPoints()
+    summaryFS:SetPoint("LEFT", matsViewBtn, "RIGHT", 12, 0)
+    if mail then
+        summaryFS:SetPoint("RIGHT", filterBox, "LEFT", -8, 0)
+    else
+        summaryFS:SetPoint("RIGHT", logPanel, "TOPRIGHT", -4, -15)
+    end
     local t = NS.GetActiveTheme()
-    for _, b in ipairs({ mailViewBtn, matsViewBtn }) do
+    local btnView = { { mailViewBtn, "mail" }, { procsViewBtn, "procs" }, { matsViewBtn, "materials" } }
+    for _, bv in ipairs(btnView) do
+        local b = bv[1]
         if b then
-            local on = (b == mailViewBtn) == mail
+            local on = bv[2] == view
             b._customBorder = on and t.accentColor or nil
             b:RefreshTheme()
         end
@@ -104,6 +160,9 @@ function NS.RefreshHistoryTab()
     if not logPanel or not logPanel:IsShown() then return end
     if logView == "materials" then
         RefreshMaterials()
+        return
+    elseif logView == "procs" then
+        RefreshProcs()
         return
     end
     local todayC, weekC, allC = NS.GetHistorySummary()
@@ -170,16 +229,21 @@ function NS.BuildHistoryTab(parent)
     panel:Hide()
     logPanel = panel
 
-    -- Sub-tabs: delivery log / materials used by transmutes
+    -- Sub-tabs: delivery log / transmute procs / materials used by transmutes
     mailViewBtn = NS.CreateWoWButton(panel, 72, 22, "Mail Log", false)
     mailViewBtn:SetPoint("TOPLEFT", 4, -4)
     mailViewBtn:SetScript("OnClick", function() SetLogView("mail") end)
+    procsViewBtn = NS.CreateWoWButton(panel, 56, 22, "Procs", false)
+    procsViewBtn:SetPoint("LEFT", mailViewBtn, "RIGHT", 4, 0)
+    procsViewBtn:SetScript("OnClick", function() SetLogView("procs") end)
     matsViewBtn = NS.CreateWoWButton(panel, 104, 22, "Materials Used", false)
-    matsViewBtn:SetPoint("LEFT", mailViewBtn, "RIGHT", 4, 0)
+    matsViewBtn:SetPoint("LEFT", procsViewBtn, "RIGHT", 4, 0)
     matsViewBtn:SetScript("OnClick", function() SetLogView("materials") end)
 
     summaryFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     summaryFS:SetPoint("LEFT", matsViewBtn, "RIGHT", 12, 0)
+    summaryFS:SetJustifyH("LEFT")
+    summaryFS:SetWordWrap(false)
 
     filterBox = NS.CreateDarkEditBox(panel, 180, 22, false)
     filterBox:SetPoint("TOPRIGHT", -96, -4)
@@ -291,6 +355,52 @@ function NS.BuildHistoryTab(parent)
         end
         matsRows[i] = row
     end
+
+    -- Procs view: column header, one row per transmute, then a total row
+    procsFrame = CreateFrame("Frame", nil, panel)
+    procsFrame:SetPoint("TOPLEFT", 4, -30)
+    procsFrame:SetSize(764, 300)
+    procsFrame:Hide()
+    local header = procsFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    header:SetPoint("TOPLEFT", 30, -2)
+    header:SetText("|cff8e939eRecipe|r")
+    for _, c in ipairs(PROCS_COLS) do
+        local fs = procsFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        fs:SetPoint("TOPRIGHT", procsFrame, "TOPLEFT", c.right, -2)
+        fs:SetText("|cff8e939e" .. c.label .. "|r")
+    end
+    local function NewProcsRow(y)
+        local row = CreateFrame("Frame", nil, procsFrame)
+        row:SetSize(764, 22)
+        row:SetPoint("TOPLEFT", 0, y)
+        NS.ApplyThemedSurface(row, "row")
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(16, 16)
+        row.icon:SetPoint("LEFT", 8, 0)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.nameFS:SetPoint("LEFT", 30, 0)
+        row.cols = {}
+        for _, c in ipairs(PROCS_COLS) do
+            local fs = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            fs:SetPoint("RIGHT", row, "LEFT", c.right, 0)
+            fs:SetJustifyH("RIGHT")
+            row.cols[c.key] = fs
+        end
+        return row
+    end
+    local y = -18
+    for i = 1, #NS.TRANSMUTES do
+        local r = NS.TRANSMUTES[i]
+        if r.key ~= "icyprism" then
+            local row = NewProcsRow(y)
+            row.recipe = r
+            table.insert(procsRows, row)
+            y = y - 24
+        end
+    end
+    procsTotalRow = NewProcsRow(y - 6)
+    procsTotalRow.icon:Hide()
 
     SetLogView("mail")
     NS.RegisterCallback("HISTORY_CHANGED", NS.RefreshHistoryTab)

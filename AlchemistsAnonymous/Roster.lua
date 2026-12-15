@@ -429,8 +429,8 @@ function NS.GetCharacterCooldowns(charName)
     local playerNorm = NormalizeName((NS.GetPlayerContext and select(1, NS.GetPlayerContext())) or UnitName("player") or "")
     local isCurrentPlayer = (playerNorm ~= nil and norm:lower() == playerNorm:lower())
 
-    local txUntil = tonumber(info.transmuteCDUntil) or 0
-    local ipUntil = tonumber(info.icyPrismCDUntil) or 0
+    local txUntil = NS.SaneUntil(info.transmuteCDUntil)
+    local ipUntil = NS.SaneUntil(info.icyPrismCDUntil)
     local txRem = math.max(0, txUntil - now)
     local ipRem = math.max(0, ipUntil - now)
     local hasAlch = info.hasAlchemy and true or false
@@ -524,7 +524,7 @@ function NS.GetAccountCooldownSummary()
 
                 local numSkills = isCurrent and (GetNumSkillLines and GetNumSkillLines() or 0) or 0
                 local hasAlch = info.hasAlchemy and true or false
-                local txUntil = tonumber(info.transmuteCDUntil) or 0
+                local txUntil = NS.SaneUntil(info.transmuteCDUntil)
                 local txRem = math.max(0, txUntil - now)
                 if isCurrent then
                     local liveAlch = (NS.PlayerHasAlchemySkill and NS.PlayerHasAlchemySkill()) or (NS.IsAlchemyOpen and NS.IsAlchemyOpen()) or false
@@ -556,7 +556,7 @@ function NS.GetAccountCooldownSummary()
                 end
 
                 local hasJC = info.hasJewelcrafting and true or false
-                local ipUntil = tonumber(info.icyPrismCDUntil) or 0
+                local ipUntil = NS.SaneUntil(info.icyPrismCDUntil)
                 local ipRem = math.max(0, ipUntil - now)
                 if isCurrent then
                     local liveJC = (NS.PlayerHasJewelcraftingSkill and NS.PlayerHasJewelcraftingSkill())
@@ -633,8 +633,8 @@ function NS.SyncCurrentCharacterCooldowns()
     local hasJC = (numSkills > 0) and liveJC or (liveJC or prev.hasJewelcrafting or false)
 
     local now = time()
-    local txUntil = tonumber(prev.transmuteCDUntil) or 0
-    local ipUntil = tonumber(prev.icyPrismCDUntil) or 0
+    local txUntil = NS.SaneUntil(prev.transmuteCDUntil)
+    local ipUntil = NS.SaneUntil(prev.icyPrismCDUntil)
 
     local ipRecipe, txRecipe = nil, nil
     for i = 1, #(NS.TRANSMUTES or {}) do
@@ -649,6 +649,7 @@ function NS.SyncCurrentCharacterCooldowns()
     -- Live state wins; a confirmed "ready" (tradeskill window open) clears the
     -- saved time; otherwise the saved time is kept until it expires.
     local function Resolve(recipe, untilTs)
+        untilTs = NS.SaneUntil(untilTs)
         if not recipe or not NS.GetLiveRecipeCooldown then return untilTs, false end
         local onCD, rem, auth = NS.GetLiveRecipeCooldown(recipe)
         if onCD and rem > 0 then return now + rem, true end
@@ -666,8 +667,8 @@ function NS.SyncCurrentCharacterCooldowns()
     prev.hasJewelcrafting = hasJC
     prev.classFile        = classFile or prev.classFile
     -- A new cooldown (not just read drift) gets pushed to online alts (Sync.lua)
-    local oldTx = tonumber(prev.transmuteCDUntil) or 0
-    local oldIp = tonumber(prev.icyPrismCDUntil) or 0
+    local oldTx = NS.SaneUntil(prev.transmuteCDUntil)
+    local oldIp = NS.SaneUntil(prev.icyPrismCDUntil)
     local changed = (txUntil > now and math.abs(txUntil - oldTx) > 120)
         or (ipUntil > now and math.abs(ipUntil - oldIp) > 120)
     prev.transmuteCDUntil = txUntil

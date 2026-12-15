@@ -1,7 +1,7 @@
 local addonName, NS = ...
 
 NS.name = addonName
-NS.version = "0.4.40"
+NS.version = "0.4.43"
 NS.SCARLET_RUBY_ID = 36918
 -- Per-alt custom item overrides are disabled: Step 2 always sends the Step 1 item.
 -- Set to true to re-enable the Step 2 item picker (code kept intact).
@@ -13,7 +13,7 @@ NS.SCARLET_RUBY_NAME = "Scarlet Ruby"
 NS.TRANSMUTES = {
     {
         key = "cardinal", category = "Gem", shortLabel = "Cardinal Ruby",
-        spellID = 66658, spellName = "Transmute: Cardinal Ruby",
+        spellID = 66659, spellName = "Transmute: Cardinal Ruby",
         resultItemID = 36919, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_31",
         reagents = { { id = 36918, count = 1 }, { id = 36860, count = 1 } }, -- Scarlet Ruby, Eternal Fire
         btnFill   = { 0.34, 0.11, 0.14, 0.92 },
@@ -22,7 +22,7 @@ NS.TRANSMUTES = {
     },
     {
         key = "kingsamber", category = "Gem", shortLabel = "King's Amber",
-        spellID = 66659, spellName = "Transmute: King's Amber",
+        spellID = 66660, spellName = "Transmute: King's Amber",
         resultItemID = 36922, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_36",
         reagents = { { id = 36921, count = 1 }, { id = 35625, count = 1 } }, -- Autumn's Glow, Eternal Life
         btnFill   = { 0.36, 0.26, 0.09, 0.92 },
@@ -31,7 +31,7 @@ NS.TRANSMUTES = {
     },
     {
         key = "ametrine", category = "Gem", shortLabel = "Ametrine",
-        spellID = 66660, spellName = "Transmute: Ametrine",
+        spellID = 66658, spellName = "Transmute: Ametrine",
         resultItemID = 36931, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_33",
         reagents = { { id = 36930, count = 1 }, { id = 35627, count = 1 } }, -- Monarch Topaz, Eternal Shadow
         btnFill   = { 0.36, 0.18, 0.10, 0.92 },
@@ -49,7 +49,7 @@ NS.TRANSMUTES = {
     },
     {
         key = "zircon", category = "Gem", shortLabel = "Majestic Zircon",
-        spellID = 66664, spellName = "Transmute: Majestic Zircon",
+        spellID = 66663, spellName = "Transmute: Majestic Zircon",
         resultItemID = 36925, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_32",
         reagents = { { id = 36924, count = 1 }, { id = 35623, count = 1 } }, -- Sky Sapphire, Eternal Air
         btnFill   = { 0.11, 0.23, 0.36, 0.92 },
@@ -58,7 +58,7 @@ NS.TRANSMUTES = {
     },
     {
         key = "eyezul", category = "Gem", shortLabel = "Eye of Zul",
-        spellID = 66663, spellName = "Transmute: Eye of Zul",
+        spellID = 66664, spellName = "Transmute: Eye of Zul",
         resultItemID = 36934, fallbackIcon = "Interface\\Icons\\INV_Jewelcrafting_Gem_34",
         reagents = { { id = 36933, count = 3 } }, -- Forest Emerald
         btnFill   = { 0.12, 0.28, 0.17, 0.92 },

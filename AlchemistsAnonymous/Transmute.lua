@@ -2,6 +2,16 @@ local addonName, NS = ...
 
 local jcOpenedThisSession = false
 
+-- Longest cooldown we trust from the client or saved data (matches the sync cap)
+NS.MAX_LIVE_CD = 8 * 24 * 3600
+
+-- Saved cooldown end time, or 0 when it is missing or implausibly far away
+function NS.SaneUntil(ts)
+    ts = tonumber(ts) or 0
+    if ts <= 0 or ts - time() > NS.MAX_LIVE_CD then return 0 end
+    return ts
+end
+
 function NS.IsProfessionOpen(profName)
     if not TradeSkillFrame or not TradeSkillFrame:IsShown() then
         return false
@@ -37,7 +47,7 @@ local function SpellCooldownRemaining(recipe)
     end
     if start and duration and start > 0 and duration > 1.5 then
         local remaining = (start + duration) - GetTime()
-        if remaining > 0 then return remaining end
+        if remaining > 0 and remaining <= NS.MAX_LIVE_CD then return remaining end
     end
     return 0
 end
@@ -50,7 +60,9 @@ local function TradeSkillCooldownRemaining(recipe)
     if not GetTradeSkillCooldown or not FindSkillIndexForRecipe then return nil end
     local idx = FindSkillIndexForRecipe(recipe)
     if not idx then return nil end
-    return tonumber(GetTradeSkillCooldown(idx)) or 0
+    local v = tonumber(GetTradeSkillCooldown(idx)) or 0
+    if v > NS.MAX_LIVE_CD then return nil end
+    return v
 end
 
 -- Live cooldown from the client. Returns onCD, remaining, authoritative.
@@ -77,6 +89,7 @@ end
 local function SavedCooldownRemaining(field)
     local info = NS.GetCharInfo and NS.GetCharInfo(UnitName("player") or "")
     local untilTs = info and tonumber(info[field]) or 0
+    if untilTs - time() > NS.MAX_LIVE_CD then return 0 end
     return math.max(0, untilTs - time())
 end
 

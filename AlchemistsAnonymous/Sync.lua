@@ -19,6 +19,9 @@ local addonName, NS = ...
 --   D <sess> <rec;rec;...>   data chunk, rec = Name,CLASS,alch,jc,txRem,ipRem,stats
 --                            (stats = transmute history, Stats.lua; older
 --                            versions send 6 fields and ignore the 7th)
+--   K <sess> <rec;rec;...>   kept copy of YOUR characters, rec = Name,txRem,ipRem,stats
+--                            (only active cooldowns). Lets a client that crashed
+--                            before saving recover them; older versions ignore K
 --   R <sess> <ts>            transmute history reset time; the newer reset wins
 --   E <sess> <count> <reply> end of data; reply=1 asks for their data back
 --   N <sess>                 "I don't trust you" (so the sender gets a reason)
@@ -114,21 +117,45 @@ local function BuildOwnRecords()
     return recs
 end
 
-local function SendOwnData(target, sess, wantReply, quiet)
-    local recs = BuildOwnRecords()
+-- Our copy of other accounts' characters that still have a cooldown running.
+-- Sent back so an account whose client crashed before saving can recover them.
+local function BuildKeptRecords()
+    local node = NS.GetRealmData()
+    local now = time()
+    local recs = {}
+    for name, info in pairs(node.syncedChars or {}) do
+        if type(info) == "table" then
+            local tx = math.max(0, (tonumber(info.transmuteCDUntil) or 0) - now)
+            local ip = math.max(0, (tonumber(info.icyPrismCDUntil) or 0) - now)
+            if tx > 0 or ip > 0 then
+                table.insert(recs, string.format("%s,%d,%d,%s", name, math.floor(tx), math.floor(ip),
+                    NS.EncodeTxStats and NS.EncodeTxStats(info.txStats) or ""))
+            end
+        end
+    end
+    return recs
+end
+
+local function SendChunks(target, kind, sess, recs)
     local chunk = {}
     local len = 0
     for i = 1, #recs do
         if len + #recs[i] + 1 > MAX_PAYLOAD and #chunk > 0 then
-            Queue(target, "D", sess, table.concat(chunk, ";"))
+            Queue(target, kind, sess, table.concat(chunk, ";"))
             chunk, len = {}, 0
         end
         table.insert(chunk, recs[i])
         len = len + #recs[i] + 1
     end
     if #chunk > 0 then
-        Queue(target, "D", sess, table.concat(chunk, ";"))
+        Queue(target, kind, sess, table.concat(chunk, ";"))
     end
+end
+
+local function SendOwnData(target, sess, wantReply, quiet)
+    local recs = BuildOwnRecords()
+    SendChunks(target, "D", sess, recs)
+    SendChunks(target, "K", sess, BuildKeptRecords())
     local resetAt = NS.GetRealmData().txStatsResetAt
     if resetAt then Queue(target, "R", sess, tostring(resetAt)) end
     Queue(target, "E", sess, tostring(#recs), wantReply and "1" or "0", quiet and "1" or "0")
@@ -242,6 +269,67 @@ local function ApplyRecords(recs, fromName)
     return applied
 end
 
+-- Raise each count to the higher of ours and theirs. Counts only grow between
+-- resets, so the higher one is never wrong. Different start dates: left alone.
+local function MergeStatsMax(info, st, node)
+    if not st or (node.txStatsResetAt and st.since < node.txStatsResetAt) then return false end
+    local mine = info.txStats
+    if type(mine) ~= "table" then
+        if not next(st.counts) then return false end
+        info.txStats = st
+        return true
+    end
+    if (tonumber(mine.since) or 0) ~= st.since then return false end
+    mine.counts = mine.counts or {}
+    mine.crafts = mine.crafts or {}
+    local changed = false
+    for _, field in ipairs({ "counts", "crafts" }) do
+        for k, n in pairs(st[field] or {}) do
+            if n > (tonumber(mine[field][k]) or 0) then
+                mine[field][k] = n
+                changed = true
+            end
+        end
+    end
+    return changed
+end
+
+local RECOVER_MIN = 120 -- ignore differences that are just timing drift
+
+-- K records: another account's copy of OUR characters. A later cooldown than
+-- ours means this client lost it (crashed before saving), so take theirs.
+-- The open tradeskill window still has the final say for the current character.
+local function RecoverOwnRecords(payload)
+    local node = NS.GetRealmData()
+    local now = time()
+    local names = {}
+    for rec in (payload or ""):gmatch("[^;]+") do
+        local name, tx, ip, stats = strsplit(",", rec)
+        if NS.ValidateCharacterName then name = NS.ValidateCharacterName(name) else name = Norm(name) end
+        local info = name and node.knownChars[name]
+        if type(info) == "table" then
+            tx = math.min(MAX_CD, math.max(0, tonumber(tx) or 0))
+            ip = math.min(MAX_CD, math.max(0, tonumber(ip) or 0))
+            local got = false
+            if tx > 0 and now + tx > (tonumber(info.transmuteCDUntil) or 0) + RECOVER_MIN then
+                info.transmuteCDUntil = now + tx
+                info.hasAlchemy = true
+                got = true
+            end
+            if ip > 0 and now + ip > (tonumber(info.icyPrismCDUntil) or 0) + RECOVER_MIN then
+                info.icyPrismCDUntil = now + ip
+                info.hasJewelcrafting = true
+                got = true
+            end
+            if MergeStatsMax(info, NS.DecodeTxStats and NS.DecodeTxStats(stats), node) then
+                got = true
+            end
+            if got then table.insert(names, name) end
+        end
+    end
+    return names
+end
+
 local receiver = CreateFrame("Frame")
 receiver:RegisterEvent("CHAT_MSG_ADDON")
 receiver:SetScript("OnEvent", function(self, event, prefix, message, channel, from)
@@ -287,6 +375,14 @@ receiver:SetScript("OnEvent", function(self, event, prefix, message, channel, fr
         local node = NS.GetRealmData()
         if ts and ts > (node.txStatsResetAt or 0) and ts <= time() + 86400 then
             NS.ResetTransmuteStats(ts)
+        end
+    elseif kind == "K" then
+        local names = RecoverOwnRecords(a1)
+        if #names > 0 then
+            NS.Print(string.format("Recovered unsaved data for %s from %s.", table.concat(names, ", "), fromName))
+            NS.FireCallback("ROSTER_CHANGED")
+            NS.FireCallback("COOLDOWNS_UPDATED")
+            NS.FireCallback("TX_STATS_CHANGED")
         end
     elseif kind == "D" then
         local buf = inbound[key] or { recs = {} }
