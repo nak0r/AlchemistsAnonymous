@@ -2,6 +2,54 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.52] - 2026-12-17
+
+### Changed
+* **Any Bag Item (`Mailer.lua`, `UI/SettingsTab.lua`, `Init.lua`):** Removed the "Allow selecting any item from bags" setting; any mailable bag item is always selectable.
+
+### Fixed
+* **Truncated Summary Text (`UI/LogTab.lua`):** Shortened the Items Sent, Materials Used and Procs summary lines and narrowed the Mail Log filter box so they fit.
+
+## [0.4.51] - 2026-12-17
+
+### Changed
+* **Icy Prism Contents (`UI/LogTab.lua`):** Dragon's Eye is listed under Rare Gems, so the Epic Gems column holds only the epics. Columns split by quality.
+
+## [0.4.50] - 2026-12-17
+
+### Changed
+* **Dispatch Item Order (`Mailer.lua`):** Step 1 items are sorted by quality, epic first.
+
+## [0.4.49] - 2026-12-17
+
+### Changed
+* **Wider Alt Roster (`UI/MainFrame.lua`):** The main window and Step 2 are 48px wider, so item names and stack sizes aren't cut off. History Log and Settings (`UI/LogTab.lua`, `UI/SettingsTab.lua`) are centered in the wider window.
+
+## [0.4.48] - 2026-12-17
+
+### Changed
+* **Icy Prism Contents (`UI/LogTab.lua`):** Rare gems show their drop rate as a % (drops per 100 prisms opened), like epic gems and Dragon's Eye. All percentages are green. Rare rates can exceed 100% because a prism can drop the same rare gem more than once.
+
+## [0.4.47] - 2026-12-17
+
+### Fixed
+* **Icy Prism Opening Detection (`Stats.lua`):** Prism contents are now counted from the prism's own loot window (opened via the prism item, or a window holding only prism contents), so items are credited however long you take to loot and whenever the prism was crafted or acquired. "Opened" counts once per window when the prism is consumed, so closing and reopening a prism no longer double counts. Replaces the 7-second confirm timers.
+
+## [0.4.46] - 2026-12-16
+
+### Fixed
+* **Materials Used Eternals Column (`UI/LogTab.lua`):** Two-material gem rows anchor their second material (the Eternal) in the fixed column again, so the Eternals line up down the view. Only longer material lists (`Icy Prism`) pack with the uniform gap from 0.4.45, so its gaps stay standardized without staggering the Eternals column.
+
+## [0.4.45] - 2026-12-16
+
+### Fixed
+* **Materials Used Spacing (`UI/LogTab.lua`):** Materials are now packed left to right with a uniform 16px gap after each count, measured from the label's actual width. The `Icy Prism` row previously used fixed 132px columns, so short names (Frozen Orb, Chalcedony) left a wider hole before the next material than long ones (Shadow Crystal).
+
+## [0.4.44] - 2026-12-16
+
+### Added
+* **Icy Prism Contents (`Stats.lua`, `UI/LogTab.lua`, `Init.lua`, `Sync.lua`):** History Log > **Procs** now has an **Icy Prism Contents** section below All transmutes, listing every item looted from opened prisms (rare gems average per prism; epic gems and Dragon's Eye as % of prisms) under a prisms-opened / gems-looted header. Detection is anchored on the prism leaving your bags: a loot window or contents loot line within 7 seconds confirms the opening, so manually looted, autolooted, pre-existing and traded-in prisms all count, while destroying or trading away a prism does not. The opener is credited, synced alts' prism stats merge by maximum like transmute counts, and the existing Reset History clears them with the transmute counts.
+
 ## [0.4.43] - 2026-12-15
 
 ### Fixed

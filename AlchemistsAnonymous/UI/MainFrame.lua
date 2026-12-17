@@ -143,7 +143,7 @@ end
 -- space to its right. Sizes are measured from the live fonts and redone when
 -- they change, so the layout fits both the stock UI and UIs like ElvUI that
 -- replace fonts after this frame is built. The 34px gap leaves room for "JC:".
-local TX_COL_GAP, TX_COL_X0, TX_BOX_W = 34, 68, 784
+local TX_COL_GAP, TX_COL_X0, TX_BOX_W = 34, 68, 832
 local TX_HIST_MIN_W = 176 -- room for the history box's three count columns
 local TX_BTN_MAX_W = math.floor((TX_BOX_W - 12 - TX_HIST_MIN_W - 10 + TX_COL_GAP - TX_COL_X0) / 3) - TX_COL_GAP
 local txGrid = { slots = {} } -- box, probe, slots = { {btn, col, y} }, jcLbl, jcCol, hist, fontKey
@@ -908,7 +908,7 @@ local function BuildMainFrame()
 
     local t = NS.GetActiveTheme()
     local f = CreateFrame("Frame", "AlchemistsAnonymousMainFrame", UIParent)
-    f:SetSize(816, 484)
+    f:SetSize(864, 484)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:SetClampedToScreen(true)
@@ -986,7 +986,7 @@ local function BuildMainFrame()
 
     -- Top Card: Quick Transmutes & Cooldowns
     local txBox = CreateFrame("Frame", nil, batchPanel)
-    txBox:SetSize(784, 142)
+    txBox:SetSize(TX_BOX_W, 142)
     txBox:SetPoint("TOPLEFT", 0, 0)
     NS.ApplyThemedSurface(txBox, "panel")
 
@@ -1286,7 +1286,7 @@ local function BuildMainFrame()
 
     -- ================= STEP 2: ALT ROSTER (CENTER COLUMN) =================
     local step2Box = CreateFrame("Frame", nil, batchPanel)
-    step2Box:SetSize(296, 270)
+    step2Box:SetSize(344, 270)
     step2Box:SetPoint("TOPLEFT", 248, -150)
     NS.ApplyThemedSurface(step2Box, "panel")
     CreateStepHeader(step2Box, 2, "STEP 2: ALT ROSTER", "PICK ALTS & STACKS")
@@ -1347,7 +1347,7 @@ local function BuildMainFrame()
 
     for i = 1, ROSTER_VISIBLE_ROWS do
         local row = CreateFrame("Frame", nil, step2Box)
-        row:SetSize(264, 20)
+        row:SetSize(312, 20)
         row:SetPoint("TOPLEFT", 10, -58 - ((i - 1) * 22))
         NS.ApplyThemedSurface(row, "row")
 
@@ -1400,12 +1400,12 @@ local function BuildMainFrame()
         rosterOffset = newOffset
         RefreshRosterStep()
     end)
-    rosterScrollBar:SetPoint("TOPLEFT", 280, -58)
+    rosterScrollBar:SetPoint("TOPLEFT", 328, -58)
 
     -- Name box + Add Alt button, centered as a pair under the list
     local ADD_BOX_W, ADD_BTN_W, ADD_GAP = 178, 64, 5
     addEditBox = NS.CreateDarkEditBox(step2Box, ADD_BOX_W, 22, false)
-    addEditBox:SetPoint("BOTTOMLEFT", math.floor((296 - ADD_BOX_W - ADD_GAP - ADD_BTN_W) / 2), 9)
+    addEditBox:SetPoint("BOTTOMLEFT", math.floor((344 - ADD_BOX_W - ADD_GAP - ADD_BTN_W) / 2), 9)
     addEditBox:SetScript("OnEnterPressed", function(self)
         local added = NS.AddMultipleAlts(self:GetText(), "Manual")
         if added > 0 then
@@ -1443,7 +1443,7 @@ local function BuildMainFrame()
 
     -- Connector Arrow 2 -> 3
     local arrow23 = batchPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    arrow23:SetPoint("TOPLEFT", 548, -162)
+    arrow23:SetPoint("TOPLEFT", 596, -162)
     arrow23:SetText("|cff" .. t.headerGold .. ">|r")
 
     -- ================= STEP 3: MAIL QUEUE REPORT (RIGHT COLUMN) =================

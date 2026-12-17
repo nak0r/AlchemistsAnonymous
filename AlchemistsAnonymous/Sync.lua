@@ -251,7 +251,8 @@ local function ApplyRecords(recs, fromName)
             -- Counts from before our last reset don't count
             local st = NS.DecodeTxStats and NS.DecodeTxStats(stats)
             if st and node.txStatsResetAt and st.since < node.txStatsResetAt then
-                st = { since = node.txStatsResetAt, counts = {}, crafts = {} }
+                st = { since = node.txStatsResetAt, counts = {}, crafts = {},
+                    prism = { opened = 0, items = {} } }
             end
             node.syncedChars[name] = {
                 classFile        = NS.CLASS_COLORS[cls or ""] and cls or nil,
@@ -273,15 +274,20 @@ end
 -- resets, so the higher one is never wrong. Different start dates: left alone.
 local function MergeStatsMax(info, st, node)
     if not st or (node.txStatsResetAt and st.since < node.txStatsResetAt) then return false end
+    local function prismHasData(p)
+        return type(p) == "table" and ((tonumber(p.opened) or 0) > 0 or next(p.items or {}))
+    end
     local mine = info.txStats
     if type(mine) ~= "table" then
-        if not next(st.counts) then return false end
+        if not next(st.counts) and not prismHasData(st.prism) then return false end
         info.txStats = st
         return true
     end
     if (tonumber(mine.since) or 0) ~= st.since then return false end
     mine.counts = mine.counts or {}
     mine.crafts = mine.crafts or {}
+    if type(mine.prism) ~= "table" then mine.prism = { opened = 0, items = {} } end
+    mine.prism.items = mine.prism.items or {}
     local changed = false
     for _, field in ipairs({ "counts", "crafts" }) do
         for k, n in pairs(st[field] or {}) do
@@ -289,6 +295,19 @@ local function MergeStatsMax(info, st, node)
                 mine[field][k] = n
                 changed = true
             end
+        end
+    end
+    local sp = type(st.prism) == "table" and st.prism or {}
+    local sOpened = tonumber(sp.opened) or 0
+    if sOpened > (tonumber(mine.prism.opened) or 0) then
+        mine.prism.opened = sOpened
+        changed = true
+    end
+    for id, n in pairs(type(sp.items) == "table" and sp.items or {}) do
+        n = tonumber(n) or 0
+        if n > (tonumber(mine.prism.items[id]) or 0) then
+            mine.prism.items[id] = n
+            changed = true
         end
     end
     return changed

@@ -318,7 +318,7 @@ end
 -- Prioritizes Scarlet Ruby and WotLK transmute items at the top, followed by all other mailable bag items.
 function NS.GetAvailableDispatchItems()
     local settings = NS.GetSettings()
-    local allowAll = settings.allowAllBagItems and true or false
+    local allowAll = true -- any mailable bag item can be selected
     local foundById = {}
     local mailableById = {}
     local fallbackMetaById = {}
@@ -414,6 +414,13 @@ function NS.GetAvailableDispatchItems()
             isTransmute = true,
         })
     end
+
+    -- Highest quality first; ties keep the order built above (table.sort is unstable)
+    for i = 1, #list do list[i].order = i end
+    table.sort(list, function(a, b)
+        if a.quality ~= b.quality then return (a.quality or 1) > (b.quality or 1) end
+        return a.order < b.order
+    end)
 
     return list
 end

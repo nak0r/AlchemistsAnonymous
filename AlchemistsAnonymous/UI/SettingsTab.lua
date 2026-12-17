@@ -109,7 +109,6 @@ function NS.RefreshSettingsTab()
     if delayValueFS then
         delayValueFS:SetText(string.format("|cffb4b8c2Send Delay:|r |cffd9ba66%.1fs|r", s.baseDelay or 1.2))
     end
-    if boxes.allowAllBagItems then boxes.allowAllBagItems:SetChecked(s.allowAllBagItems and true or false) end
     if boxes.quickMailAutoOpen then boxes.quickMailAutoOpen:SetChecked(s.quickMailAutoOpen ~= false) end
     if boxes.showQuickTransmuteOnLogin then boxes.showQuickTransmuteOnLogin:SetChecked(s.showQuickTransmuteOnLogin and true or false) end
     if boxes.autoDisableSent then boxes.autoDisableSent:SetChecked(s.autoDisableSent and true or false) end
@@ -121,8 +120,8 @@ end
 
 function NS.BuildSettingsTab(parent)
     local panel = CreateFrame("Frame", nil, parent)
-    panel:SetPoint("TOPLEFT", 16, -48)
-    panel:SetPoint("BOTTOMRIGHT", -16, 16)
+    panel:SetPoint("TOPLEFT", 40, -48) -- 784 wide, centered in the 864 window
+    panel:SetPoint("BOTTOMRIGHT", -40, 16)
     panel:Hide()
     settingsPanel = panel
 
@@ -140,41 +139,34 @@ function NS.BuildSettingsTab(parent)
         NS.RefreshSettingsTab()
     end)
 
-    -- Inventory item filter toggle (Testing mode: allow any mailable item in bags)
-    boxes.allowAllBagItems = NS.CreateDarkCheckbox(panel, "Allow selecting any item from bags (testing mode)", function(v)
-        NS.GetSettings().allowAllBagItems = v
-        NS.FireCallback("BAGS_CHANGED")
-    end)
-    boxes.allowAllBagItems:SetPoint("TOPLEFT", 12, -48)
-
     boxes.quickMailAutoOpen = NS.CreateDarkCheckbox(panel, "Auto-open Quick Mail at Mailbox (if main window is closed)", function(v)
         local s = NS.GetSettings()
         s.quickMailAutoOpen = v
         if v then s.quickMailNeverShow = false end
         NS.FireCallback("SETTINGS_CHANGED")
     end)
-    boxes.quickMailAutoOpen:SetPoint("TOPLEFT", 12, -82)
+    boxes.quickMailAutoOpen:SetPoint("TOPLEFT", 12, -48)
 
     boxes.showQuickTransmuteOnLogin = NS.CreateDarkCheckbox(panel, "Show Quick Transmute panel once on login", function(v)
         NS.GetSettings().showQuickTransmuteOnLogin = v
     end)
-    boxes.showQuickTransmuteOnLogin:SetPoint("TOPLEFT", 12, -110)
+    boxes.showQuickTransmuteOnLogin:SetPoint("TOPLEFT", 12, -76)
 
     boxes.autoDisableSent = NS.CreateDarkCheckbox(panel, "Uncheck alt automatically after sending stack", function(v)
         NS.GetSettings().autoDisableSent = v
     end)
-    boxes.autoDisableSent:SetPoint("TOPLEFT", 12, -138)
+    boxes.autoDisableSent:SetPoint("TOPLEFT", 12, -104)
 
     boxes.autoSkipOnFail = NS.CreateDarkCheckbox(panel, "Auto-skip alt after max retries (instead of pausing)", function(v)
         NS.GetSettings().autoSkipOnFail = v
     end)
-    boxes.autoSkipOnFail:SetPoint("TOPLEFT", 12, -166)
+    boxes.autoSkipOnFail:SetPoint("TOPLEFT", 12, -132)
 
     delayValueFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    delayValueFS:SetPoint("TOPLEFT", 12, -200)
+    delayValueFS:SetPoint("TOPLEFT", 12, -166)
 
     local decBtn = NS.CreateWoWButton(panel, 36, 22, "-0.2", false)
-    decBtn:SetPoint("TOPLEFT", 180, -195)
+    decBtn:SetPoint("TOPLEFT", 180, -161)
     decBtn:SetScript("OnClick", function()
         local s = NS.GetSettings()
         s.baseDelay = math.max(0.4, (tonumber(s.baseDelay) or 1.2) - 0.2)
@@ -190,11 +182,11 @@ function NS.BuildSettingsTab(parent)
     end)
 
     local rosterToolsLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    rosterToolsLbl:SetPoint("TOPLEFT", 12, -236)
+    rosterToolsLbl:SetPoint("TOPLEFT", 12, -202)
     rosterToolsLbl:SetText("|cffb4b8c2Roster Import / Export:|r")
 
     local btnImpAcct = NS.CreateWoWButton(panel, 114, 22, "Import Acct", true)
-    btnImpAcct:SetPoint("TOPLEFT", 12, -258)
+    btnImpAcct:SetPoint("TOPLEFT", 12, -224)
     btnImpAcct:SetScript("OnClick", function()
         local added, skipped = NS.ImportCurrentAccount(false)
         NS.Print(string.format("Imported %d same-account alt(s) (%d skipped).", added, skipped))
@@ -215,11 +207,11 @@ function NS.BuildSettingsTab(parent)
 
     -- Batch mail subject template
     local subjectLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    subjectLbl:SetPoint("TOPLEFT", 12, -296)
+    subjectLbl:SetPoint("TOPLEFT", 12, -262)
     subjectLbl:SetText("|cffb4b8c2Batch Mail Subject:|r")
 
     subjectBox = NS.CreateDarkEditBox(panel, 362, 22, false)
-    subjectBox:SetPoint("TOPLEFT", 12, -314)
+    subjectBox:SetPoint("TOPLEFT", 12, -280)
     subjectBox:SetMaxLetters(64)
     subjectBox:SetScript("OnTextChanged", function(self, userInput)
         if userInput then NS.GetSettings().mailSubjectFmt = self:GetText() end
@@ -370,7 +362,7 @@ function NS.BuildSettingsTab(parent)
         if armedAt then
             Disarm()
             if NS.ResetTransmuteStats then NS.ResetTransmuteStats() end
-            NS.Print("Transmute history reset. Your other accounts reset on their next sync.")
+            NS.Print("Transmute history (incl. Icy Prism contents) reset. Your other accounts reset on their next sync.")
             return
         end
         armedAt = GetTime()
@@ -382,7 +374,7 @@ function NS.BuildSettingsTab(parent)
     histBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Reset Transmute History", 0.92, 0.84, 0.52)
-        GameTooltip:AddLine("Clears the transmute counts for all characters and starts counting from today. Synced accounts reset too on their next sync.", 0.78, 0.80, 0.85, true)
+        GameTooltip:AddLine("Clears the transmute counts and Icy Prism contents for all characters and starts counting from today. Synced accounts reset too on their next sync.", 0.78, 0.80, 0.85, true)
         GameTooltip:Show()
     end)
     histBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)

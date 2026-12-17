@@ -1,7 +1,7 @@
 local addonName, NS = ...
 
 NS.name = addonName
-NS.version = "0.4.43"
+NS.version = "0.4.52"
 NS.SCARLET_RUBY_ID = 36918
 -- Per-alt custom item overrides are disabled: Step 2 always sends the Step 1 item.
 -- Set to true to re-enable the Step 2 item picker (code kept intact).
@@ -102,6 +102,26 @@ NS.TRANSMUTES = {
     },
 }
 
+-- Items an Icy Prism can contain, in fixed order: the 6 rare gems first,
+-- then the 6 epic gems, then Dragon's Eye. Stats.lua detection only credits
+-- these items while a prism opening is being tracked, and the sync wire
+-- format carries their counts in this order.
+NS.ICY_PRISM_LOOT = {
+    { id = 36918, name = "Scarlet Ruby",    quality = 3 }, -- rare
+    { id = 36921, name = "Autumn's Glow",   quality = 3 },
+    { id = 36924, name = "Sky Sapphire",    quality = 3 },
+    { id = 36927, name = "Twilight Opal",   quality = 3 },
+    { id = 36930, name = "Monarch Topaz",   quality = 3 },
+    { id = 36933, name = "Forest Emerald",  quality = 3 },
+    { id = 36919, name = "Cardinal Ruby",   quality = 4 }, -- epic
+    { id = 36922, name = "King's Amber",    quality = 4 },
+    { id = 36925, name = "Majestic Zircon", quality = 4 },
+    { id = 36928, name = "Dreadstone",      quality = 4 },
+    { id = 36931, name = "Ametrine",        quality = 4 },
+    { id = 36934, name = "Eye of Zul",      quality = 4 },
+    { id = 42225, name = "Dragon's Eye",    quality = 3 }, -- special
+}
+
 -- Canonical WotLK transmute & Jewelcrafting item ID -> name/quality lookup
 NS.DISPATCH_CATALOG = {
     { id = 36918, name = "Scarlet Ruby",         quality = 3 },
@@ -120,6 +140,7 @@ NS.DISPATCH_CATALOG = {
     { id = 36920, name = "Sun Crystal",          quality = 3 },
     { id = 41334, name = "Earthsiege Diamond",   quality = 3 },
     { id = 41266, name = "Skyflare Diamond",     quality = 3 },
+    { id = 42225, name = "Dragon's Eye",         quality = 3 },
     { id = 35622, name = "Eternal Water",        quality = 2 },
     { id = 35623, name = "Eternal Air",          quality = 2 },
     { id = 35624, name = "Eternal Earth",        quality = 2 },
@@ -183,7 +204,6 @@ NS.UI_THEMES = {
 
 NS.DEFAULT_SETTINGS = {
     uiTheme          = "slate",
-    allowAllBagItems = true,
     dispatchItemID   = 36918,
     stackSize        = 5,
     alchemistsOnly   = false,
