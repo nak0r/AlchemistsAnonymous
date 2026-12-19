@@ -111,6 +111,8 @@ function NS.RefreshSettingsTab()
     end
     if boxes.quickMailAutoOpen then boxes.quickMailAutoOpen:SetChecked(s.quickMailAutoOpen ~= false) end
     if boxes.showQuickTransmuteOnLogin then boxes.showQuickTransmuteOnLogin:SetChecked(s.showQuickTransmuteOnLogin and true or false) end
+    if boxes.quickTransmuteOnlyIfProfession then boxes.quickTransmuteOnlyIfProfession:SetChecked(s.quickTransmuteOnlyIfProfession and true or false) end
+    if boxes.quickTransmuteOnlyIfReady then boxes.quickTransmuteOnlyIfReady:SetChecked(s.quickTransmuteOnlyIfReady and true or false) end
     if boxes.autoDisableSent then boxes.autoDisableSent:SetChecked(s.autoDisableSent and true or false) end
     if boxes.autoSkipOnFail then boxes.autoSkipOnFail:SetChecked(s.autoSkipOnFail and true or false) end
     if subjectBox and not subjectBox:HasFocus() then subjectBox:SetText(s.mailSubjectFmt or "") end
@@ -152,21 +154,31 @@ function NS.BuildSettingsTab(parent)
     end)
     boxes.showQuickTransmuteOnLogin:SetPoint("TOPLEFT", 12, -76)
 
+    boxes.quickTransmuteOnlyIfProfession = NS.CreateDarkCheckbox(panel, "Only if character has Alchemy or Jewelcrafting", function(v)
+        NS.GetSettings().quickTransmuteOnlyIfProfession = v and true or false
+    end)
+    boxes.quickTransmuteOnlyIfProfession:SetPoint("TOPLEFT", 32, -104)
+
+    boxes.quickTransmuteOnlyIfReady = NS.CreateDarkCheckbox(panel, "Only if relevant cooldowns are ready", function(v)
+        NS.GetSettings().quickTransmuteOnlyIfReady = v and true or false
+    end)
+    boxes.quickTransmuteOnlyIfReady:SetPoint("TOPLEFT", 32, -132)
+
     boxes.autoDisableSent = NS.CreateDarkCheckbox(panel, "Uncheck alt automatically after sending stack", function(v)
         NS.GetSettings().autoDisableSent = v
     end)
-    boxes.autoDisableSent:SetPoint("TOPLEFT", 12, -104)
+    boxes.autoDisableSent:SetPoint("TOPLEFT", 12, -160)
 
     boxes.autoSkipOnFail = NS.CreateDarkCheckbox(panel, "Auto-skip alt after max retries (instead of pausing)", function(v)
         NS.GetSettings().autoSkipOnFail = v
     end)
-    boxes.autoSkipOnFail:SetPoint("TOPLEFT", 12, -132)
+    boxes.autoSkipOnFail:SetPoint("TOPLEFT", 12, -188)
 
     delayValueFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    delayValueFS:SetPoint("TOPLEFT", 12, -166)
+    delayValueFS:SetPoint("TOPLEFT", 12, -222)
 
     local decBtn = NS.CreateWoWButton(panel, 36, 22, "-0.2", false)
-    decBtn:SetPoint("TOPLEFT", 180, -161)
+    decBtn:SetPoint("TOPLEFT", 180, -217)
     decBtn:SetScript("OnClick", function()
         local s = NS.GetSettings()
         s.baseDelay = math.max(0.4, (tonumber(s.baseDelay) or 1.2) - 0.2)
@@ -182,11 +194,11 @@ function NS.BuildSettingsTab(parent)
     end)
 
     local rosterToolsLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    rosterToolsLbl:SetPoint("TOPLEFT", 12, -202)
+    rosterToolsLbl:SetPoint("TOPLEFT", 12, -258)
     rosterToolsLbl:SetText("|cffb4b8c2Roster Import / Export:|r")
 
     local btnImpAcct = NS.CreateWoWButton(panel, 114, 22, "Import Acct", true)
-    btnImpAcct:SetPoint("TOPLEFT", 12, -224)
+    btnImpAcct:SetPoint("TOPLEFT", 12, -280)
     btnImpAcct:SetScript("OnClick", function()
         local added, skipped = NS.ImportCurrentAccount(false)
         NS.Print(string.format("Imported %d same-account alt(s) (%d skipped).", added, skipped))
@@ -207,11 +219,11 @@ function NS.BuildSettingsTab(parent)
 
     -- Batch mail subject template
     local subjectLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    subjectLbl:SetPoint("TOPLEFT", 12, -262)
+    subjectLbl:SetPoint("TOPLEFT", 12, -318)
     subjectLbl:SetText("|cffb4b8c2Batch Mail Subject:|r")
 
     subjectBox = NS.CreateDarkEditBox(panel, 362, 22, false)
-    subjectBox:SetPoint("TOPLEFT", 12, -280)
+    subjectBox:SetPoint("TOPLEFT", 12, -336)
     subjectBox:SetMaxLetters(64)
     subjectBox:SetScript("OnTextChanged", function(self, userInput)
         if userInput then NS.GetSettings().mailSubjectFmt = self:GetText() end

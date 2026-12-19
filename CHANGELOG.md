@@ -2,7 +2,15 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
-## [0.4.52] - 2026-12-17
+## [0.4.53] - 2026-12-19
+
+### Added
+* **Quick Panel Startup Options (`UI/QuickTransmute.lua`, `UI/SettingsTab.lua`, `Init.lua`):** Two new settings under "Show Quick Transmute panel once on login", both off by default:
+  * **Only if character has Alchemy or Jewelcrafting:** the login panel only appears on characters with one of those professions.
+  * **Only if relevant cooldowns are ready:** the login panel only appears when the cooldowns for the character's professions are ready (transmute for Alchemy, Icy Prism for Jewelcrafting). A character with neither profession does not get the login panel while this is on.
+
+### Changed
+* **Settings Layout (`UI/SettingsTab.lua`):** The two new options sit under the login checkbox, and the settings below them moved down.
 
 ### Changed
 * **Any Bag Item (`Mailer.lua`, `UI/SettingsTab.lua`, `Init.lua`):** Removed the "Allow selecting any item from bags" setting; any mailable bag item is always selectable.

@@ -1,7 +1,7 @@
 local addonName, NS = ...
 
 NS.name = addonName
-NS.version = "0.4.52"
+NS.version = "0.4.53"
 NS.SCARLET_RUBY_ID = 36918
 -- Per-alt custom item overrides are disabled: Step 2 always sends the Step 1 item.
 -- Set to true to re-enable the Step 2 item picker (code kept intact).
@@ -211,6 +211,8 @@ NS.DEFAULT_SETTINGS = {
     autoSkipOnFail   = false,
     mailSubjectFmt   = "{item} x{amount}",
     showQuickTransmuteOnLogin = true,
+    quickTransmuteOnlyIfProfession = false, -- startup popup needs Alchemy or Jewelcrafting
+    quickTransmuteOnlyIfReady      = false, -- startup popup needs the relevant cooldowns ready
     showMinimap              = true,
     useElvUISkin     = false,
     baseDelay        = 1.2,

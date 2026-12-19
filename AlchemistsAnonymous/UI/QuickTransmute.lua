@@ -29,6 +29,54 @@ local function ApplyQuickTransmutePosition()
     qtFrame:SetPoint(pos.point or "CENTER", UIParent, pos.relativePoint or "CENTER", pos.x or 0, pos.y or 140)
 end
 
+-- Which of the panel's professions this character has (Alchemy, Jewelcrafting)
+local function PlayerProfessionFlags()
+    local hasAlch = (NS.PlayerHasAlchemySkill and NS.PlayerHasAlchemySkill())
+        or (NS.IsAlchemyOpen and NS.IsAlchemyOpen()) or false
+    local hasJC = (NS.PlayerHasJewelcraftingSkill and NS.PlayerHasJewelcraftingSkill())
+        or (NS.IsProfessionOpen and NS.IsProfessionOpen("Jewelcrafting"))
+        or (NS.HasJewelcraftingBeenOpened and NS.HasJewelcraftingBeenOpened())
+        or false
+    return hasAlch, hasJC
+end
+
+local function FindIcyPrismRecipe()
+    for i = 1, #NS.TRANSMUTES do
+        if NS.TRANSMUTES[i].key == "icyprism" then
+            return NS.TRANSMUTES[i]
+        end
+    end
+    return nil
+end
+
+-- Startup popup gate (PLAYER_READY). Each option is off by default.
+local function ShouldShowOnStartup(s)
+    local hasAlch, hasJC = PlayerProfessionFlags()
+
+    if s.quickTransmuteOnlyIfProfession and not (hasAlch or hasJC) then
+        return false
+    end
+
+    if s.quickTransmuteOnlyIfReady then
+        if NS.SyncCurrentCharacterCooldowns then
+            NS.SyncCurrentCharacterCooldowns()
+        end
+        -- With no Alchemy or Jewelcrafting there is no cooldown to be ready
+        if not (hasAlch or hasJC) then
+            return false
+        end
+        if hasAlch and NS.GetSharedTransmuteCooldown() then
+            return false
+        end
+        local ipRecipe = FindIcyPrismRecipe()
+        if hasJC and ipRecipe and NS.GetRecipeCooldown(ipRecipe) then
+            return false
+        end
+    end
+
+    return true
+end
+
 local function RefreshQuickTransmute()
     if not qtFrame or not qtFrame:IsShown() then return end
     if NS.SyncCurrentCharacterCooldowns then
@@ -43,25 +91,13 @@ local function RefreshQuickTransmute()
         qtDivider:SetTexture(t.borderColor[1], t.borderColor[2], t.borderColor[3], 0.90)
     end
 
-    local hasAlch = (NS.PlayerHasAlchemySkill and NS.PlayerHasAlchemySkill())
-        or (NS.IsAlchemyOpen and NS.IsAlchemyOpen()) or false
+    local hasAlch, hasJC = PlayerProfessionFlags()
     local txOnCD, txRem = NS.GetSharedTransmuteCooldown()
     if not hasAlch then
         txOnCD, txRem = false, 0
     end
 
-    local hasJC = (NS.PlayerHasJewelcraftingSkill and NS.PlayerHasJewelcraftingSkill())
-        or (NS.IsProfessionOpen and NS.IsProfessionOpen("Jewelcrafting"))
-        or (NS.HasJewelcraftingBeenOpened and NS.HasJewelcraftingBeenOpened())
-        or false
-
-    local ipRecipe = nil
-    for i = 1, #NS.TRANSMUTES do
-        if NS.TRANSMUTES[i].key == "icyprism" then
-            ipRecipe = NS.TRANSMUTES[i]
-            break
-        end
-    end
+    local ipRecipe = FindIcyPrismRecipe()
     local ipOnCD, ipRem = false, 0
     if hasJC and ipRecipe then
         ipOnCD, ipRem = NS.GetRecipeCooldown(ipRecipe)
@@ -344,7 +380,7 @@ NS.RegisterCallback("PLAYER_READY", function()
     if shownOnceThisSession then return end
     shownOnceThisSession = true
     local s = NS.GetSettings()
-    if s.showQuickTransmuteOnLogin then
+    if s.showQuickTransmuteOnLogin and ShouldShowOnStartup(s) then
         NS.ShowQuickTransmute()
     end
 end)
