@@ -144,7 +144,7 @@ end
 -- they change, so the layout fits both the stock UI and UIs like ElvUI that
 -- replace fonts after this frame is built. The 34px gap leaves room for "JC:".
 local TX_COL_GAP, TX_COL_X0, TX_BOX_W = 34, 68, 832
-local TX_HIST_MIN_W = 176 -- room for the history box's three count columns
+local TX_HIST_MIN_W = 190 -- room for the history box's three count columns (eternal cells carry a source icon + arrow)
 local TX_BTN_MAX_W = math.floor((TX_BOX_W - 12 - TX_HIST_MIN_W - 10 + TX_COL_GAP - TX_COL_X0) / 3) - TX_COL_GAP
 local txGrid = { slots = {} } -- box, probe, slots = { {btn, col, y} }, jcLbl, jcCol, hist, fontKey
 
@@ -190,8 +190,10 @@ local function LayoutTxHistoryCells(hist, histW)
         else
             cell.iconSpan = 14
         end
-        cell.countMax = cellW - cell.iconSpan - 4
-        cell.countFS:SetWidth(cell.countMax)
+        -- Count is not given a fixed width: a width limit is what makes WoW cut
+        -- text to "..", and the measured budget is wrong under ElvUI's scaling.
+        -- countMax is kept only as the threshold for the compact "12.3k" form.
+        cell.countMax = math.max(20, cellW - cell.iconSpan - 4)
     end
 end
 
@@ -199,7 +201,10 @@ local function LayoutTxGrid()
     if not txGrid.box or not txGrid.hist then return end
     local p1, s1, f1 = GameFontHighlightSmall:GetFont()
     local p2, s2, f2 = GameFontNormalSmall:GetFont()
-    local key = table.concat({ tostring(p1), tostring(s1), tostring(f1), tostring(p2), tostring(s2), tostring(f2) }, "|")
+    -- UI scale is part of the key: ElvUI's pixel-perfect scaling changes it after
+    -- this frame is built, and text widths measured at the old scale go stale.
+    local scale = UIParent:GetScale() or 1
+    local key = table.concat({ tostring(p1), tostring(s1), tostring(f1), tostring(p2), tostring(s2), tostring(f2), string.format("%.3f", scale) }, "|")
     if key == txGrid.fontKey then return end
     txGrid.fontKey = key
 
@@ -956,7 +961,7 @@ local function BuildMainFrame()
     btnLog:SetScript("OnClick", function() SelectTab("log") end)
     tabButtons.log = btnLog
 
-    local btnBatch = NS.CreateWoWButton(f, 136, 22, "Batch & Transmute", false)
+    local btnBatch = NS.CreateWoWButton(f, 136, 22, "Mail & Transmute", false)
     btnBatch:SetPoint("RIGHT", btnLog, "LEFT", -6, 0)
     btnBatch:SetScript("OnClick", function() SelectTab("batch") end)
     tabButtons.batch = btnBatch

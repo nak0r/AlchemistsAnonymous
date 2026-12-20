@@ -37,6 +37,14 @@ local function PlayerProfessionFlags()
         or (NS.IsProfessionOpen and NS.IsProfessionOpen("Jewelcrafting"))
         or (NS.HasJewelcraftingBeenOpened and NS.HasJewelcraftingBeenOpened())
         or false
+    -- Skill list not available yet: fall back to what the roster saved for this character
+    if (GetNumSkillLines and GetNumSkillLines() or 0) == 0 and NS.GetCharInfo then
+        local info = NS.GetCharInfo(UnitName("player") or "")
+        if info then
+            hasAlch = hasAlch or info.hasAlchemy or false
+            hasJC = hasJC or info.hasJewelcrafting or false
+        end
+    end
     return hasAlch, hasJC
 end
 
@@ -376,13 +384,41 @@ function NS.ToggleQuickTransmute()
 end
 
 -- Show once per login session (PLAYER_LOGIN fires once on login, not on /reload)
-NS.RegisterCallback("PLAYER_READY", function()
+-- Skill lines and spell cooldowns aren't loaded at PLAYER_LOGIN, so the profession/cooldown
+-- filters would see "no professions". Wait until the world has loaded, plus a short delay.
+local STARTUP_DELAY = 3
+local startupFrame = CreateFrame("Frame")
+local startupElapsed = 0
+local startupArmed = false
+
+local function RunStartupShow()
     if shownOnceThisSession then return end
     shownOnceThisSession = true
     local s = NS.GetSettings()
     if s.showQuickTransmuteOnLogin and ShouldShowOnStartup(s) then
         NS.ShowQuickTransmute()
     end
+end
+
+startupFrame:SetScript("OnUpdate", function(self, elapsed)
+    if not startupArmed then return end
+    startupElapsed = startupElapsed + elapsed
+    if startupElapsed >= STARTUP_DELAY then
+        startupArmed = false
+        self:SetScript("OnUpdate", nil)
+        RunStartupShow()
+    end
+end)
+
+NS.RegisterCallback("PLAYER_READY", function()
+    if shownOnceThisSession then return end
+    local s = NS.GetSettings()
+    if not (s.quickTransmuteOnlyIfProfession or s.quickTransmuteOnlyIfReady) then
+        RunStartupShow() -- no filters: show immediately, as before
+        return
+    end
+    startupElapsed = 0
+    startupArmed = true
 end)
 
 NS.RegisterCallback("TOGGLE_QUICK_TRANSMUTE", function()
