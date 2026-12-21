@@ -52,10 +52,12 @@ local function RefreshRosterList()
     if rosterOffset > maxOffset then rosterOffset = maxOffset end
     if rosterOffset < 0 then rosterOffset = 0 end
 
+    local sorted = NS.GetOrderedRosterView()
+
     for i = 1, ROSTER_ROWS do
         local row = rosterRowsUI[i]
         local idx = i + rosterOffset
-        local entry = roster[idx]
+        local entry = sorted[idx] and sorted[idx].entry
         if entry then
             local charInfo = NS.GetCharInfo(entry.name)
             local classHex = (charInfo and charInfo.classFile and NS.CLASS_COLORS[charInfo.classFile]) or "D8DCE3"
@@ -200,9 +202,7 @@ function NS.BuildSettingsTab(parent)
     local btnImpAcct = NS.CreateWoWButton(panel, 114, 22, "Import Acct", true)
     btnImpAcct:SetPoint("TOPLEFT", 12, -280)
     btnImpAcct:SetScript("OnClick", function()
-        local added, skipped = NS.ImportCurrentAccount(false)
-        NS.Print(string.format("Imported %d same-account alt(s) (%d skipped).", added, skipped))
-        NS.FireCallback("ROSTER_CHANGED")
+        NS.FireCallback("OPEN_ACCOUNT_IMPORT")
     end)
 
     local btnImpStr = NS.CreateWoWButton(panel, 118, 22, "Import String", true)

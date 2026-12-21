@@ -256,34 +256,17 @@ function NS.HasAnyAltOverrides()
     return false
 end
 
+-- Roster entries A-Z by name, each with its index in the saved roster
 function NS.GetOrderedRosterView()
     local node = NS.GetRealmData()
     local roster = (node and node.roster) or {}
-    local enabledEntries = {}
-    local disabledEntries = {}
-
-    for i = 1, #roster do
-        local entry = roster[i]
-        if entry then
-            local wrapped = {
-                rosterIndex = i,
-                entry = entry,
-            }
-            if entry.enabled then
-                table.insert(enabledEntries, wrapped)
-            else
-                table.insert(disabledEntries, wrapped)
-            end
-        end
-    end
-
     local ordered = {}
-    for i = 1, #enabledEntries do
-        table.insert(ordered, enabledEntries[i])
+    for i = 1, #roster do
+        table.insert(ordered, { rosterIndex = i, entry = roster[i] })
     end
-    for i = 1, #disabledEntries do
-        table.insert(ordered, disabledEntries[i])
-    end
+    table.sort(ordered, function(a, b)
+        return (a.entry.name or ""):lower() < (b.entry.name or ""):lower()
+    end)
     return ordered
 end
 
@@ -309,53 +292,47 @@ function NS.GetActiveAlts()
     return active
 end
 
-function NS.ImportCurrentAccount(alchemistsOnly)
+-- Characters on this account that can still be added to the roster, A-Z
+function NS.GetImportableChars()
     local playerName, realm, faction = NS.GetPlayerContext()
     local selfNorm = NormalizeName(playerName) or ""
     local node = NS.GetRealmData(realm, faction)
 
-    local added, skipped = 0, 0
+    local inRoster = {}
+    for i = 1, #node.roster do
+        inRoster[(node.roster[i].name or ""):lower()] = true
+    end
+
+    local list = {}
     for charName, info in pairs(node.knownChars) do
-        local norm = NormalizeName(charName)
-        if norm and norm:lower() ~= selfNorm:lower() then
-            local passesFilter = (not alchemistsOnly) or (info and info.hasAlchemy)
-            if passesFilter then
-                local ok = NS.AddAltToRoster(norm, "Local")
-                if ok then
-                    added = added + 1
-                else
-                    skipped = skipped + 1
-                end
-            end
+        local norm = NS.ValidateCharacterName(charName)
+        if norm and norm:lower() ~= selfNorm:lower() and not inRoster[norm:lower()] then
+            table.insert(list, { name = norm, classFile = info and info.classFile })
         end
     end
-    return added, skipped
+    table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
+    return list
 end
 
-function NS.ExportAltsString(alchemistsOnly)
-    local _, realm, faction = NS.GetPlayerContext()
+-- The export is the alt roster plus the exporting character, so the importing
+-- account ends up with the same list this account shows on the Settings tab.
+function NS.ExportAltsString()
+    local playerName, realm, faction = NS.GetPlayerContext()
     local node = NS.GetRealmData(realm, faction)
     local names = {}
     local seen = {}
 
-    for charName, info in pairs(node.knownChars) do
-        local norm = NormalizeName(charName)
+    local function Include(raw)
+        local norm = NormalizeName(raw)
         if norm and not seen[norm:lower()] then
-            if (not alchemistsOnly) or (info and info.hasAlchemy) then
-                seen[norm:lower()] = true
-                table.insert(names, norm)
-            end
+            seen[norm:lower()] = true
+            table.insert(names, norm)
         end
     end
 
-    if not alchemistsOnly then
-        for i = 1, #node.roster do
-            local norm = NormalizeName(node.roster[i].name)
-            if norm and not seen[norm:lower()] then
-                seen[norm:lower()] = true
-                table.insert(names, norm)
-            end
-        end
+    Include(playerName)
+    for i = 1, #node.roster do
+        Include(node.roster[i].name)
     end
 
     table.sort(names)
@@ -378,6 +355,14 @@ function NS.ImportAltsString(rawString)
     end
 
     local added, skipped = NS.AddMultipleAlts(listPart, "AltAcct")
+    -- The sender can't be added to the roster; say so instead of skipping silently
+    local me = NormalizeName(UnitName("player") or "")
+    for token in listPart:gmatch("[^,;%s]+") do
+        if me and NormalizeName(token) == me then
+            NS.Print(me .. " was not added because you are logged in on it. Import again from another character to add it.")
+            break
+        end
+    end
     return true, string.format("Imported %d alt(s) (%d skipped/existing)", added, skipped)
 end
 

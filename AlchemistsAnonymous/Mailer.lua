@@ -26,6 +26,18 @@ local function SetStatus(text)
 end
 
 
+-- Mail goes out A-Z by recipient. One recipient's items keep the order they
+-- were queued in (table.sort isn't stable, hence the position tiebreak).
+local function SortQueueByName(queue)
+    local pos = {}
+    for i = 1, #queue do pos[queue[i]] = i end
+    table.sort(queue, function(a, b)
+        local na, nb = (a.name or ""):lower(), (b.name or ""):lower()
+        if na ~= nb then return na < nb end
+        return pos[a] < pos[b]
+    end)
+end
+
 local function CloneStagedEntry(src)
     if type(src) ~= "table" then return nil end
     return {
@@ -65,6 +77,7 @@ function NS.SyncStagedQueueFromSaved()
             table.insert(restored, copy)
         end
     end
+    SortQueueByName(restored)
     state.stagedQueue = restored
     -- A queue loaded from saved data may already have been sent, if the game
     -- crashed after sending but before saving. First Start asks to confirm.
@@ -114,6 +127,7 @@ function NS.AddSelectedAltsToQueue()
         appended = appended + 1
     end
 
+    SortQueueByName(sq)
     SaveStagedQueueToRealm(sq)
     SetStatus(string.format("Queue: %d alt(s) ready", #sq))
     NS.FireCallback("MAILER_STATE_CHANGED", state)
