@@ -2,6 +2,20 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.54] - 2026-12-20
+
+### Added
+* **Character Picker for Import Acct (`UI/Popups.lua`, `UI/SettingsTab.lua`, `Roster.lua`):** Import Acct now opens a checklist of this account's characters that aren't in the roster yet, with **All** and **None** buttons. Only the checked characters are added.
+* **Copy Button (`UI/Popups.lua`):** The export window has a **Copy** button that selects the string, ready for Ctrl+C.
+
+### Changed
+* **Alphabetical Order (`Roster.lua`, `Mailer.lua`, `UI/SettingsTab.lua`):** The alt roster on Settings and in Step 2, and the mail queue, are sorted by character name. Unchecked alts in Step 2 no longer drop to the bottom.
+* **Export Alts (`Roster.lua`):** The export string holds the alt roster plus the character you're exporting from, instead of every character that has logged in on the account.
+
+### Fixed
+* **Export Window Overflow (`UI/Popups.lua`):** The export string wraps between names, so the text selection stays inside the window.
+* **Silent Import Skip (`Roster.lua`):** Importing a string now says when the logged-in character was not added.
+
 ## [0.4.53] - 2026-12-19
 
 ### Added
