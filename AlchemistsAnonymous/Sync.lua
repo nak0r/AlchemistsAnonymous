@@ -22,6 +22,11 @@ local addonName, NS = ...
 --   K <sess> <rec;rec;...>   kept copy of YOUR characters, rec = Name,txRem,ipRem,stats
 --                            (only active cooldowns). Lets a client that crashed
 --                            before saving recover them; older versions ignore K
+--   F <sess> <rec;rec;...>   copies we hold of OTHER accounts' characters, rec =
+--                            Name,stats (transmute history only). Lets every
+--                            synced account end up with the same counts. Receiver
+--                            max-merges them (counts only grow between resets)
+--                            and skips names it owns. Older versions ignore F
 --   R <sess> <ts>            transmute history reset time; the newer reset wins
 --   E <sess> <count> <reply> end of data; reply=1 asks for their data back
 --   N <sess>                 "I don't trust you" (so the sender gets a reason)
@@ -136,6 +141,22 @@ local function BuildKeptRecords()
     return recs
 end
 
+-- Copies of other accounts' characters (transmute history only), passed on so
+-- an account that never synced with that account still gets its counts.
+local function BuildForwardRecords()
+    local node = NS.GetRealmData()
+    local recs = {}
+    for name, info in pairs(node.syncedChars or {}) do
+        if type(info) == "table" and not (node.knownChars or {})[name] and type(info.txStats) == "table" then
+            local stats = NS.EncodeTxStats and NS.EncodeTxStats(info.txStats) or ""
+            if stats ~= "" then
+                table.insert(recs, name .. "," .. stats)
+            end
+        end
+    end
+    return recs
+end
+
 local function SendChunks(target, kind, sess, recs)
     local chunk = {}
     local len = 0
@@ -156,6 +177,7 @@ local function SendOwnData(target, sess, wantReply, quiet)
     local recs = BuildOwnRecords()
     SendChunks(target, "D", sess, recs)
     SendChunks(target, "K", sess, BuildKeptRecords())
+    SendChunks(target, "F", sess, BuildForwardRecords())
     local resetAt = NS.GetRealmData().txStatsResetAt
     if resetAt then Queue(target, "R", sess, tostring(resetAt)) end
     Queue(target, "E", sess, tostring(#recs), wantReply and "1" or "0", quiet and "1" or "0")
@@ -313,6 +335,33 @@ local function MergeStatsMax(info, st, node)
     return changed
 end
 
+-- F records: another account's copy of a character we don't own. Max-merge it
+-- into our copy, or keep it as a new entry if we had none. Returns how many
+-- characters changed.
+local function ApplyForwarded(recs, fromName)
+    local node = NS.GetRealmData()
+    node.syncedChars = node.syncedChars or {}
+    local changed = 0
+    for i = 1, #recs do
+        local name, stats = strsplit(",", recs[i])
+        if NS.ValidateCharacterName then name = NS.ValidateCharacterName(name) else name = Norm(name) end
+        if name and not (node.knownChars or {})[name] then
+            local st = NS.DecodeTxStats and NS.DecodeTxStats(stats)
+            local info = node.syncedChars[name]
+            local existed = type(info) == "table"
+            if not existed then
+                info = { hasAlchemy = false, hasJewelcrafting = false, transmuteCDUntil = 0,
+                    icyPrismCDUntil = 0, cdUpdatedAt = 0, syncedFrom = fromName }
+            end
+            if MergeStatsMax(info, st, node) then
+                if not existed then node.syncedChars[name] = info end
+                changed = changed + 1
+            end
+        end
+    end
+    return changed
+end
+
 local RECOVER_MIN = 120 -- ignore differences that are just timing drift
 
 -- K records: another account's copy of OUR characters. A later cooldown than
@@ -404,15 +453,22 @@ receiver:SetScript("OnEvent", function(self, event, prefix, message, channel, fr
             NS.FireCallback("TX_STATS_CHANGED")
         end
     elseif kind == "D" then
-        local buf = inbound[key] or { recs = {} }
+        local buf = inbound[key] or { recs = {}, fwd = {} }
         inbound[key] = buf
         for rec in (a1 or ""):gmatch("[^;]+") do
             table.insert(buf.recs, rec)
         end
+    elseif kind == "F" then
+        local buf = inbound[key] or { recs = {}, fwd = {} }
+        inbound[key] = buf
+        for rec in (a1 or ""):gmatch("[^;]+") do
+            table.insert(buf.fwd, rec)
+        end
     elseif kind == "E" then
-        local buf = inbound[key] or { recs = {} }
+        local buf = inbound[key] or { recs = {}, fwd = {} }
         inbound[key] = nil
         local applied = ApplyRecords(buf.recs, fromName)
+        ApplyForwarded(buf.fwd or {}, fromName)
         local quiet = (a3 == "1") or (isReply and pend.quiet)
         if isReply then pendingOut[lname] = nil end
         peers[lname] = fromName
