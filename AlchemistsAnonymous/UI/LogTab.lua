@@ -13,10 +13,15 @@ local prismHeadFS, prismRareHeadFS, prismEpicHeadFS
 local PRISM_COL_W, PRISM_COL_GAP = 374, 16 -- two prism columns fill the 764-wide rows
 -- Procs view: right edges of the number columns
 local PROCS_COLS = {
-    { key = "crafts", label = "Crafts",    right = 300 },
-    { key = "made",   label = "Made",      right = 390 },
-    { key = "procs",  label = "Procs",     right = 480 },
-    { key = "rate",   label = "Proc Rate", right = 580 },
+    { key = "crafts", label = "Crafts", right = 180 },
+    { key = "made",   label = "Made",   right = 228 },
+    { key = "procs",  label = "Procs",  right = 276 },
+    { key = "rate",   label = "Rate",   right = 334 },
+    { key = "x1",     label = "x1",     right = 420 },
+    { key = "x2",     label = "x2",     right = 504 },
+    { key = "x3",     label = "x3",     right = 588 },
+    { key = "x4",     label = "x4",     right = 672 },
+    { key = "x5",     label = "x5",     right = 756 },
 }
 local MATS_X0, MATS_COL2_X, MATS_GAP = 240, 372, 16 -- first material column, fixed second column (Eternals on gem rows), uniform gap when packing
 
@@ -81,7 +86,7 @@ end
 -- Procs view: crafts, items made, extra items (procs) and proc rate per recipe.
 -- Below the total, the Icy Prism contents section (prisms opened and the
 -- items looted from them) is refreshed at the end of RefreshProcs.
-local function SetProcsRow(row, crafts, made, isTotal)
+local function SetProcsRow(row, crafts, made, yields, isTotal)
     local procs = math.max(0, made - crafts)
     local on = crafts > 0
     local num = isTotal and "|cffe6e8ed" or "|cfff2d47a"
@@ -91,6 +96,17 @@ local function SetProcsRow(row, crafts, made, isTotal)
     row.cols.procs:SetText((procs > 0 and "|cff6bd184" or dim) .. procs .. "|r")
     row.cols.rate:SetText(on and string.format("%s%.1f%%|r", procs > 0 and "|cff6bd184" or dim, procs / crafts * 100)
         or (dim .. "-|r"))
+    -- x1..x5: crafts that made that many, as a share of the crafts tracked this way
+    local tracked = 0
+    for n = 1, NS.MAX_YIELD do tracked = tracked + (yields[n] or 0) end
+    for n = 1, NS.MAX_YIELD do
+        local count = yields[n] or 0
+        local text = dim .. "0|r"
+        if count > 0 then
+            text = string.format("%s%d|r |cff8e939e%.1f%%|r", num, count, count / tracked * 100)
+        end
+        row.cols["x" .. n]:SetText(text)
+    end
 end
 
 local function RefreshProcs()
@@ -99,7 +115,7 @@ local function RefreshProcs()
     local since = totals.since and FormatDay(totals.since) or "today"
     summaryFS:SetText("|cffb4b8c2Transmute procs since|r |cffd9ba66" .. since
         .. "|r  |cff8e939e(all characters + synced alts)|r")
-    local sumCrafts, sumMade = 0, 0
+    local sumCrafts, sumMade, sumYields = 0, 0, {}
     for i = 1, #procsRows do
         local row = procsRows[i]
         local r = row.recipe
@@ -110,10 +126,12 @@ local function RefreshProcs()
         row.icon:SetTexture(tex)
         row.icon:SetAlpha(crafts > 0 and 1 or 0.4)
         row.nameFS:SetText((crafts > 0 and "|cffe6e8ed" or "|cff6b717c") .. r.shortLabel:gsub("%->", ">") .. "|r")
-        SetProcsRow(row, crafts, made)
+        local yields = totals.yields[r.key] or {}
+        for n = 1, NS.MAX_YIELD do sumYields[n] = (sumYields[n] or 0) + (yields[n] or 0) end
+        SetProcsRow(row, crafts, made, yields)
     end
     procsTotalRow.nameFS:SetText("|cffd9ba66All transmutes|r")
-    SetProcsRow(procsTotalRow, sumCrafts, sumMade, true)
+    SetProcsRow(procsTotalRow, sumCrafts, sumMade, sumYields, true)
 
     -- Icy Prism contents: items looted per 100 prisms opened, shown as a %.
     -- Rares can drop more than once per prism, so a rare can exceed 100%;
@@ -142,7 +160,7 @@ local function RefreshProcs()
         row.rateFS:SetText((on and "|cff6bd184" or "|cff6b717c") .. rateText .. "|r")
     end
     if prismHeadFS then
-        prismHeadFS:SetText("|TInterface\\Icons\\INV_Enchant_PrismaticSphere:14:14:0:0|t |cffd9ba66ICY PRISM CONTENTS|r |cff8e939e-|r |cffe6e8ed"
+        prismHeadFS:SetText("|cffd9ba66ICY PRISM CONTENTS|r |cff8e939e-|r |cffe6e8ed"
             .. opened .. "|r |cff8e939eprisms opened -|r |cffe6e8ed" .. (totals.prismTotal or 0)
             .. "|r |cff8e939egems looted|r")
     end
@@ -359,7 +377,7 @@ function NS.BuildHistoryTab(parent)
         row.itemFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         row.itemFS:SetPoint("LEFT", 285, 0)
         row.itemFS:SetPoint("RIGHT", -10, 0)
-        row.itemFS:SetJustifyH("RIGHT")
+        row.itemFS:SetJustifyH("LEFT")
         row.itemFS:SetWordWrap(false)
 
         table.insert(rowFrames, row)
@@ -488,7 +506,13 @@ function NS.BuildHistoryTab(parent)
     end
     local prismY = totalY - 24 -- below the total row (20px tall, 4px gap)
     prismHeadFS = procsFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    prismHeadFS:SetPoint("TOPLEFT", 2, prismY)
+    -- A separate texture: an inline |T icon in the string left specks on the text
+    local prismIcon = procsFrame:CreateTexture(nil, "ARTWORK")
+    prismIcon:SetSize(14, 14)
+    prismIcon:SetPoint("TOPLEFT", 2, prismY + 1)
+    prismIcon:SetTexture(GetItemIcon(44943)) -- the Icy Prism item's own icon
+    prismIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    prismHeadFS:SetPoint("TOPLEFT", 20, prismY)
     prismY = prismY - 16
     prismRareHeadFS = procsFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     prismRareHeadFS:SetPoint("TOPLEFT", 2, prismY)

@@ -27,6 +27,8 @@ local addonName, NS = ...
 --                            synced account end up with the same counts. Receiver
 --                            max-merges them (counts only grow between resets)
 --                            and skips names it owns. Older versions ignore F
+--   Y <sess> <rec;rec;...>   proc yields, rec = Name,since,recipe,n1..n5 (own and
+--                            synced characters). Max-merged; older versions ignore Y
 --   R <sess> <ts>            transmute history reset time; the newer reset wins
 --   E <sess> <count> <reply> end of data; reply=1 asks for their data back
 --   N <sess>                 "I don't trust you" (so the sender gets a reason)
@@ -157,6 +159,21 @@ local function BuildForwardRecords()
     return recs
 end
 
+-- Proc yields for every character we know of, ours and synced
+local function BuildYieldRecords()
+    local node = NS.GetRealmData()
+    local recs = {}
+    for name, info in pairs(node.knownChars or {}) do
+        if type(info) == "table" then NS.EncodeYieldRecords(recs, name, info.txStats) end
+    end
+    for name, info in pairs(node.syncedChars or {}) do
+        if type(info) == "table" and not (node.knownChars or {})[name] then
+            NS.EncodeYieldRecords(recs, name, info.txStats)
+        end
+    end
+    return recs
+end
+
 local function SendChunks(target, kind, sess, recs)
     local chunk = {}
     local len = 0
@@ -178,6 +195,7 @@ local function SendOwnData(target, sess, wantReply, quiet)
     SendChunks(target, "D", sess, recs)
     SendChunks(target, "K", sess, BuildKeptRecords())
     SendChunks(target, "F", sess, BuildForwardRecords())
+    SendChunks(target, "Y", sess, BuildYieldRecords())
     local resetAt = NS.GetRealmData().txStatsResetAt
     if resetAt then Queue(target, "R", sess, tostring(resetAt)) end
     Queue(target, "E", sess, tostring(#recs), wantReply and "1" or "0", quiet and "1" or "0")
@@ -276,6 +294,9 @@ local function ApplyRecords(recs, fromName)
                 st = { since = node.txStatsResetAt, counts = {}, crafts = {},
                     prism = { opened = 0, items = {} } }
             end
+            -- Yields arrive separately; keep the ones we have for this period
+            local old = node.syncedChars[name] and node.syncedChars[name].txStats
+            if st and old and old.since == st.since then st.yields = old.yields end
             node.syncedChars[name] = {
                 classFile        = NS.CLASS_COLORS[cls or ""] and cls or nil,
                 hasAlchemy       = a == "1",
@@ -464,11 +485,19 @@ receiver:SetScript("OnEvent", function(self, event, prefix, message, channel, fr
         for rec in (a1 or ""):gmatch("[^;]+") do
             table.insert(buf.fwd, rec)
         end
+    elseif kind == "Y" then
+        local buf = inbound[key] or { recs = {}, fwd = {} }
+        inbound[key] = buf
+        buf.yields = buf.yields or {}
+        for rec in (a1 or ""):gmatch("[^;]+") do
+            table.insert(buf.yields, rec)
+        end
     elseif kind == "E" then
         local buf = inbound[key] or { recs = {}, fwd = {} }
         inbound[key] = nil
         local applied = ApplyRecords(buf.recs, fromName)
         ApplyForwarded(buf.fwd or {}, fromName)
+        NS.ApplyYieldRecords(buf.yields or {}) -- after the characters exist
         local quiet = (a3 == "1") or (isReply and pend.quiet)
         if isReply then pendingOut[lname] = nil end
         peers[lname] = fromName

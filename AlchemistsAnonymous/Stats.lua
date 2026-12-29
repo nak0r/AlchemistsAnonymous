@@ -74,7 +74,7 @@ local function MyName()
 end
 
 local function NewStats(since)
-    return { since = since or time(), counts = {}, crafts = {},
+    return { since = since or time(), counts = {}, crafts = {}, yields = {},
         prism = { opened = 0, items = {} } }
 end
 
@@ -155,12 +155,34 @@ local function CreditPrismItems(list)
     if credited then FireStatsChanged() end
 end
 
+-- ---- yields ----------------------------------------------------------------
+-- txStats.yields[recipeKey] = { [1..MAX_YIELD] = crafts that made that many }.
+-- Only crafts since 0.4.55 are in here; older totals can't be split up.
+local MAX_YIELD = 5
+NS.MAX_YIELD = MAX_YIELD
+
+local function AddYield(recipe, made)
+    local st = MyStats()
+    if not st or not recipe then return end
+    if type(st.yields) ~= "table" then st.yields = {} end
+    local y = st.yields[recipe.key]
+    if not y then
+        y = {}
+        for n = 1, MAX_YIELD do y[n] = 0 end
+        st.yields[recipe.key] = y
+    end
+    local n = math.max(1, math.min(MAX_YIELD, made))
+    y[n] = (y[n] or 0) + 1
+    FireStatsChanged()
+end
+
 -- ---- totals ----------------------------------------------------------------
--- Returns { since = ts, total = n, counts = { [key] = n }, crafts = { [key] = n } } over this account's
+-- Returns { since = ts, total = n, counts = { [key] = n }, crafts = { [key] = n },
+-- yields = { [key] = { n1..n5 } } } over this account's
 -- characters plus synced characters from your other accounts.
 function NS.GetTransmuteTotals()
     local node = NS.GetRealmData()
-    local out = { counts = {}, crafts = {}, total = 0,
+    local out = { counts = {}, crafts = {}, yields = {}, total = 0,
         prismOpened = 0, prismItems = {}, prismTotal = 0 }
     local since
     local function add(st)
@@ -173,6 +195,11 @@ function NS.GetTransmuteTotals()
         end
         for key, n in pairs(type(st.crafts) == "table" and st.crafts or st.counts) do
             out.crafts[key] = (out.crafts[key] or 0) + (tonumber(n) or 0)
+        end
+        for key, y in pairs(type(st.yields) == "table" and st.yields or {}) do
+            local sum = out.yields[key] or {}
+            out.yields[key] = sum
+            for n = 1, MAX_YIELD do sum[n] = (sum[n] or 0) + (tonumber(y[n]) or 0) end
         end
         if type(st.prism) == "table" then
             out.prismOpened = out.prismOpened + math.max(0, tonumber(st.prism.opened) or 0)
@@ -284,6 +311,45 @@ function NS.DecodeTxStats(s)
     return st
 end
 
+-- Yields travel in their own messages (Sync.lua "Y"): adding them to the stats
+-- string would overflow the addon message limit. One record per character and
+-- recipe: "Name,since,recipeIndex,n1,n2,n3,n4,n5".
+function NS.EncodeYieldRecords(into, name, st)
+    if type(st) ~= "table" or type(st.yields) ~= "table" then return end
+    for i = 1, #NS.TRANSMUTES do
+        local y = st.yields[NS.TRANSMUTES[i].key]
+        if y then
+            local parts = { name, tostring(math.floor(tonumber(st.since) or 0)), tostring(i) }
+            for n = 1, MAX_YIELD do
+                parts[#parts + 1] = tostring(math.floor(tonumber(y[n]) or 0))
+            end
+            into[#into + 1] = table.concat(parts, ",")
+        end
+    end
+end
+
+-- Max-merge, like the other counts: they only grow between resets. A record
+-- from a different reset period than ours is ignored.
+function NS.ApplyYieldRecords(recs)
+    local node = NS.GetRealmData()
+    for i = 1, #recs do
+        local f = { strsplit(",", recs[i]) }
+        local name = f[1]
+        if NS.ValidateCharacterName then name = NS.ValidateCharacterName(name) end
+        local recipe = NS.TRANSMUTES[tonumber(f[3]) or 0]
+        local info = name and ((node.knownChars or {})[name] or (node.syncedChars or {})[name])
+        local st = info and info.txStats
+        if recipe and type(st) == "table" and st.since == tonumber(f[2]) then
+            if type(st.yields) ~= "table" then st.yields = {} end
+            local y = st.yields[recipe.key] or {}
+            st.yields[recipe.key] = y
+            for n = 1, MAX_YIELD do
+                y[n] = math.max(tonumber(y[n]) or 0, math.min(MAX_COUNT, tonumber(f[3 + n]) or 0))
+            end
+        end
+    end
+end
+
 -- ---- detection -------------------------------------------------------------
 local pending          -- { recipe, at, got }
 local recentCreates = {} -- { itemID, amount, at } seen with no open cast
@@ -291,6 +357,8 @@ local recentCreates = {} -- { itemID, amount, at } seen with no open cast
 local function FinishPending()
     if not pending then return end
     if pending.got == 0 then AddCount(pending.recipe, 1, 1) end
+    -- The whole cast is in now; no loot line counts as x1, matching "made"
+    AddYield(pending.credited or pending.recipe, math.max(1, pending.got))
     pending = nil
 end
 
@@ -306,6 +374,7 @@ local function Credit(p, itemID, amount)
     local r = recipeByItem[itemID] or p.recipe
     AddCount(r, amount, p.got == 0 and 1 or 0)
     p.got = p.got + amount
+    p.credited = r
 end
 
 local function EscapePattern(fmt)

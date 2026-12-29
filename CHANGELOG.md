@@ -2,6 +2,21 @@
 
 All notable changes to **AlchemistsAnonymous** will be documented in this file.
 
+## [0.4.55] - 2026-12-28
+
+### Added
+* **Proc Counts (`Stats.lua`, `UI/LogTab.lua`):** History Log > Procs shows how many crafts made 1, 2, 3, 4 or 5 items (x1–x5), each with its share of the crafts tracked this way. Counting starts with this version.
+* **Proc Count Sync (`Sync.lua`):** x1–x5 counts sync between accounts when both run 0.4.55.
+
+### Changed
+* **Mail Queue Order (`Mailer.lua`):** While sending, the current alt is at the top, followed by waiting and requeued alts, with sent and skipped alts at the bottom. Skipped and requeued alts are labelled as such.
+* **Mail Log Alignment (`UI/LogTab.lua`):** The items mailed are left-justified.
+
+### Fixed
+* **Double Send After a Stopped Batch (`Mailer.lua`):** Each alt leaves the saved queue as soon as their mail is sent, so restarting a stopped batch no longer mails them again.
+* **Multi-Item Mail While Sending (`Mailer.lua`):** The queue list and item totals no longer drop all but the first item of each mail during a batch.
+* **Icy Prism Heading (`UI/LogTab.lua`):** The Procs view heading shows the Icy Prism item's own icon, drawn separately from the text to avoid specks between letters.
+
 ## [0.4.54] - 2026-12-20
 
 ### Added

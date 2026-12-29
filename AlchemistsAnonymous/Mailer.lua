@@ -852,7 +852,8 @@ function NS.GetBatchRequirementSummary()
     for i = startIdx, #rawActive do
         table.insert(slice, rawActive[i])
     end
-    local grouped = BuildGroupedRecipientEntries(slice, defaultItemID, defaultStack)
+    -- A running queue is already grouped; regrouping would keep only the first item
+    local grouped = isRunning and slice or BuildGroupedRecipientEntries(slice, defaultItemID, defaultStack)
 
     local neededByItem = {}
     local order = {}
@@ -964,7 +965,7 @@ function NS.GetMailQueueReportData()
     local isRunning = (state.mode ~= "IDLE" and state.queue and #state.queue > 0)
     local groupedList
     if isRunning then
-        groupedList = BuildGroupedRecipientEntries(state.queue, defaultItemID, defaultStack)
+        groupedList = state.queue -- already grouped, in send order
     else
         local sourceList = EnsureStagedQueueInitialized()
         groupedList = BuildGroupedRecipientEntries(sourceList, defaultItemID, defaultStack)
@@ -1000,13 +1001,13 @@ function NS.GetMailQueueReportData()
         local statusText, statusHex
         if isRunning then
             if i < state.pos then
-                statusText = "Sent"
-                statusHex = "6BD184"
+                statusText = grp.skipped and "Skipped" or "Sent"
+                statusHex = grp.skipped and "D96B6B" or "6BD184"
             elseif i == state.pos then
                 statusText = (state.mode == "PAUSED") and "Paused" or "Sending..."
                 statusHex = (state.mode == "PAUSED") and "D96B6B" or "D9BA66"
             else
-                statusText = "Queued"
+                statusText = grp.requeued and "Requeued" or "Queued"
                 statusHex = "8E939E"
             end
         else
@@ -1037,6 +1038,15 @@ function NS.GetMailQueueReportData()
             statusText = statusText,
             statusHex = statusHex,
         })
+    end
+
+    -- While sending: current alt first, then waiting and requeued (queue
+    -- order), with sent and skipped alts at the bottom.
+    if isRunning then
+        local ordered = {}
+        for i = state.pos, #entries do ordered[#ordered + 1] = entries[i] end
+        for i = 1, math.min(state.pos - 1, #entries) do ordered[#ordered + 1] = entries[i] end
+        entries = ordered
     end
 
     return {
@@ -1304,6 +1314,7 @@ end
 function NS.SkipCurrentAlt()
     local skipped = state.queue[state.pos]
     if skipped then
+        skipped.skipped = true
         NS.PrintVerbose("Skipped " .. skipped.name)
     end
     state.retryCount = 0
@@ -1333,6 +1344,13 @@ mailEvents:SetScript("OnEvent", function(self, event, arg1)
         local alt = state.queue[state.pos]
         if alt then
             state.totalSent = state.totalSent + 1
+            -- Drop from the saved queue now, so a stopped batch can't mail them twice
+            local sq = EnsureStagedQueueInitialized()
+            local sentName = (alt.name or ""):lower()
+            for i = #sq, 1, -1 do
+                if (sq[i].name or ""):lower() == sentName then table.remove(sq, i) end
+            end
+            SaveStagedQueueToRealm(sq)
             local sentBundle = state.bundleItems or alt.items or {
                 { itemName = state.itemName, itemID = state.itemID, stackSize = state.stackSize }
             }
@@ -1385,6 +1403,7 @@ mailEvents:SetScript("OnEvent", function(self, event, arg1)
         if isDbError then
             local deferredAlt = table.remove(state.queue, state.pos)
             if deferredAlt then
+                deferredAlt.requeued = true
                 table.insert(state.queue, deferredAlt)
                 NS.PrintVerbose("Mail DB busy for " .. altName .. " — moved to back of queue.")
             end
